@@ -2,6 +2,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build": "cd frontend && yarn build:islands"
+    "postinstall": "cd frontend && yarn install --check-files",
+    "build": "cd frontend && (test -e node_modules/@framework/ui || yarn install --check-files) && yarn build:islands"
   }
 }
