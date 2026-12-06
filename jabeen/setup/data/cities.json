@@ -1,0 +1,110 @@
+{
+ "Saudi Arabia": [
+  "Riyadh", "Jeddah", "Dammam", "Khobar", "Jubail", "Yanbu", "Makkah", "Madinah",
+  "Dhahran", "Al Ahsa", "Hofuf", "Taif", "Abha", "Khamis Mushait", "Tabuk",
+  "Buraidah", "Unaizah", "Hail", "Najran", "Jazan", "Al Bahah", "Sakaka", "Arar",
+  "Al Qatif", "Hafr Al-Batin", "Al Kharj", "Al Majmaah", "Al Ula", "NEOM", "Ras Tanura"
+ ],
+ "United Arab Emirates": [
+  "Dubai", "Abu Dhabi", "Sharjah", "Ajman", "Ras Al Khaimah", "Fujairah", "Umm Al Quwain", "Al Ain"
+ ],
+ "Kuwait": [
+  "Kuwait City", "Hawalli", "Salmiya", "Farwaniya", "Ahmadi", "Jahra"
+ ],
+ "Bahrain": [
+  "Manama", "Riffa", "Muharraq", "Isa Town", "Hamad Town"
+ ],
+ "Qatar": [
+  "Doha", "Al Wakrah", "Al Khor", "Lusail", "Dukhan"
+ ],
+ "Oman": [
+  "Muscat", "Salalah", "Sohar", "Nizwa", "Sur", "Duqm"
+ ],
+ "Jordan": [
+  "Amman", "Aqaba", "Irbid", "Zarqa"
+ ],
+ "Egypt": [
+  "Cairo", "Alexandria", "Giza", "Sharm El Sheikh", "Hurghada", "Mansoura"
+ ],
+ "United Kingdom": [
+  "London", "Manchester", "Birmingham", "Edinburgh", "Glasgow", "Liverpool", "Bristol", "Leeds"
+ ],
+ "Germany": [
+  "Berlin", "Munich", "Frankfurt", "Hamburg", "Cologne", "Stuttgart", "Dusseldorf"
+ ],
+ "France": [
+  "Paris", "Lyon", "Marseille", "Toulouse", "Nice", "Strasbourg"
+ ],
+ "Italy": [
+  "Rome", "Milan", "Naples", "Turin", "Florence", "Venice", "Bologna"
+ ],
+ "Spain": [
+  "Madrid", "Barcelona", "Valencia", "Seville", "Bilbao", "Malaga"
+ ],
+ "Switzerland": [
+  "Zurich", "Geneva", "Basel", "Bern", "Lausanne"
+ ],
+ "Netherlands": [
+  "Amsterdam", "Rotterdam", "The Hague", "Utrecht", "Eindhoven"
+ ],
+ "Belgium": [
+  "Brussels", "Antwerp", "Ghent", "Bruges"
+ ],
+ "Austria": [
+  "Vienna", "Salzburg", "Graz", "Innsbruck"
+ ],
+ "Turkey": [
+  "Istanbul", "Ankara", "Izmir", "Antalya", "Bursa"
+ ],
+ "India": [
+  "New Delhi", "Mumbai", "Bengaluru", "Hyderabad", "Chennai", "Kolkata", "Pune", "Ahmedabad", "Kochi"
+ ],
+ "Pakistan": [
+  "Islamabad", "Karachi", "Lahore", "Rawalpindi", "Faisalabad"
+ ],
+ "Malaysia": [
+  "Kuala Lumpur", "Penang", "Johor Bahru", "Putrajaya"
+ ],
+ "Singapore": [
+  "Singapore"
+ ],
+ "Indonesia": [
+  "Jakarta", "Surabaya", "Bandung", "Bali"
+ ],
+ "South Korea": [
+  "Seoul", "Busan", "Incheon", "Daegu"
+ ],
+ "Japan": [
+  "Tokyo", "Osaka", "Yokohama", "Nagoya", "Kyoto", "Fukuoka", "Sapporo"
+ ],
+ "China": [
+  "Beijing", "Shanghai", "Shenzhen", "Guangzhou", "Hangzhou", "Chengdu", "Wuhan", "Tianjin"
+ ],
+ "Hong Kong": [
+  "Hong Kong"
+ ],
+ "Australia": [
+  "Sydney", "Melbourne", "Brisbane", "Perth", "Adelaide", "Canberra"
+ ],
+ "United States": [
+  "New York", "Washington", "Chicago", "San Francisco", "Los Angeles", "Houston", "Dallas", "Boston", "Seattle", "Atlanta", "Miami"
+ ],
+ "Canada": [
+  "Toronto", "Ottawa", "Vancouver", "Montreal", "Calgary", "Edmonton"
+ ],
+ "Brazil": [
+  "Sao Paulo", "Rio de Janeiro", "Brasilia", "Belo Horizonte"
+ ],
+ "Argentina": [
+  "Buenos Aires", "Cordoba", "Rosario"
+ ],
+ "Mexico": [
+  "Mexico City", "Monterrey", "Guadalajara"
+ ],
+ "South Africa": [
+  "Johannesburg", "Cape Town", "Durban", "Pretoria"
+ ],
+ "Morocco": [
+  "Rabat", "Casablanca", "Marrakech", "Tangier"
+ ]
+}

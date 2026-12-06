@@ -1,0 +1,417 @@
+{
+ "actions": [],
+ "autoname": "format:BTR-{YYYY}-{#####}",
+ "creation": "2026-12-01 23:45:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "employee",
+  "employee_name",
+  "cb_emp_1",
+  "posting_date",
+  "processing_type",
+  "sb_destination",
+  "to_country",
+  "from_city",
+  "ticket_class",
+  "cb_dest_1",
+  "travel_type",
+  "to_city",
+  "mode_of_travel",
+  "sb_dates",
+  "start_date",
+  "days_before",
+  "travel_days",
+  "cb_dates_1",
+  "end_date",
+  "after_days",
+  "total_days",
+  "sb_amounts",
+  "daily_allowance",
+  "other_allowance",
+  "ticket_amount",
+  "cb_amt_1",
+  "total_allowance",
+  "other_deduction",
+  "total_amount",
+  "sb_desc",
+  "description",
+  "more_info_tab",
+  "company",
+  "department",
+  "cb_more_1",
+  "designation",
+  "amended_from",
+  "direct_manager",
+  "connections_tab",
+  "additional_salary",
+  "cb_conn_1",
+  "expense_claim"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Employee",
+   "options": "Employee",
+   "reqd": 1
+  },
+  {
+   "fetch_from": "employee.employee_name",
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Employee Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_emp_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Today",
+   "fieldname": "posting_date",
+   "fieldtype": "Date",
+   "label": "Posting Date",
+   "reqd": 1
+  },
+  {
+   "default": "Payroll",
+   "fieldname": "processing_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Processing Type",
+   "options": "Payroll\nExpense Claim",
+   "reqd": 1
+  },
+  {
+   "fieldname": "sb_destination",
+   "fieldtype": "Section Break",
+   "label": "Destination & Travel Class"
+  },
+  {
+   "fieldname": "to_country",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "To Country",
+   "options": "Country",
+   "reqd": 1
+  },
+  {
+   "fieldname": "from_city",
+   "fieldtype": "Link",
+   "label": "From City",
+   "options": "City"
+  },
+  {
+   "default": "Economy",
+   "fieldname": "ticket_class",
+   "fieldtype": "Select",
+   "label": "Ticket Class",
+   "options": "Economy\nBusiness"
+  },
+  {
+   "fieldname": "cb_dest_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "travel_type",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Travel Type",
+   "options": "Domestic\nInternational",
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.to_country",
+   "fieldname": "to_city",
+   "fieldtype": "Link",
+   "label": "To City",
+   "options": "City"
+  },
+  {
+   "default": "Flight",
+   "fieldname": "mode_of_travel",
+   "fieldtype": "Select",
+   "label": "Mode of Travel",
+   "options": "Flight\nTrain\nBus\nCar\nOther",
+   "reqd": 1
+  },
+  {
+   "fieldname": "sb_dates",
+   "fieldtype": "Section Break",
+   "label": "Dates & Days Calculation"
+  },
+  {
+   "fieldname": "start_date",
+   "fieldtype": "Date",
+   "label": "Start Date",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "days_before",
+   "fieldtype": "Int",
+   "label": "Days Before",
+   "non_negative": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "travel_days",
+   "fieldtype": "Int",
+   "label": "Travel Days",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_dates_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "end_date",
+   "fieldtype": "Date",
+   "label": "End Date",
+   "reqd": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "after_days",
+   "fieldtype": "Int",
+   "label": "After Days",
+   "non_negative": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "total_days",
+   "fieldtype": "Int",
+   "label": "Total Days",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sb_amounts",
+   "fieldtype": "Section Break",
+   "label": "Allowance & Ticket Amount"
+  },
+  {
+   "default": "0",
+   "fieldname": "daily_allowance",
+   "fieldtype": "Currency",
+   "label": "Daily Allowance"
+  },
+  {
+   "default": "0",
+   "fieldname": "other_allowance",
+   "fieldtype": "Currency",
+   "label": "Other Allowance",
+   "non_negative": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "ticket_amount",
+   "fieldtype": "Currency",
+   "label": "Ticket Amount"
+  },
+  {
+   "fieldname": "cb_amt_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "0",
+   "fieldname": "total_allowance",
+   "fieldtype": "Currency",
+   "label": "Total Allowance (Per Diem)",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "other_deduction",
+   "fieldtype": "Currency",
+   "label": "Other Deduction",
+   "non_negative": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "total_amount",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Total Amount",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sb_desc",
+   "fieldtype": "Section Break",
+   "label": "Description"
+  },
+  {
+   "fieldname": "description",
+   "fieldtype": "Small Text",
+   "label": "Description",
+   "max_height": "90px"
+  },
+  {
+   "fieldname": "more_info_tab",
+   "fieldtype": "Tab Break",
+   "label": "More Info"
+  },
+  {
+   "fetch_from": "employee.company",
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "employee.department",
+   "fieldname": "department",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Department",
+   "options": "Department",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_more_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fetch_from": "employee.designation",
+   "fieldname": "designation",
+   "fieldtype": "Link",
+   "label": "Designation",
+   "options": "Designation",
+   "read_only": 1
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "Business Trip",
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "direct_manager",
+   "fieldtype": "Link",
+   "hidden": 1,
+   "label": "Direct Manager",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "connections_tab",
+   "fieldtype": "Tab Break",
+   "label": "Connections",
+   "show_dashboard": 1
+  },
+  {
+   "fieldname": "additional_salary",
+   "fieldtype": "Link",
+   "label": "Additional Salary",
+   "no_copy": 1,
+   "options": "Additional Salary",
+   "read_only": 1
+  },
+  {
+   "fieldname": "cb_conn_1",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "expense_claim",
+   "fieldtype": "Link",
+   "label": "Expense Claim",
+   "no_copy": 1,
+   "options": "Expense Claim",
+   "read_only": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "is_submittable": 1,
+ "links": [
+  {
+   "link_doctype": "Additional Salary",
+   "link_fieldname": "ref_docname"
+  }
+ ],
+ "modified": "2026-12-02 12:11:00.000000",
+ "modified_by": "Administrator",
+ "module": "Jabeen",
+ "name": "Business Trip",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "amend": 1,
+   "cancel": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Employee",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Direct Manager",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "report": 1,
+   "role": "Sector Manager",
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Officer",
+   "write": 1
+  },
+  {
+   "amend": 1,
+   "cancel": 1,
+   "create": 1,
+   "read": 1,
+   "report": 1,
+   "role": "HR Manager",
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "amend": 1,
+   "cancel": 1,
+   "read": 1,
+   "report": 1,
+   "role": "CEO",
+   "submit": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

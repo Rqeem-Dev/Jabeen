@@ -1,0 +1,137 @@
+{
+ "actions": [],
+ "allow_copy": 0,
+ "creation": "2026-11-28 15:02:00.000000",
+ "doctype": "DocType",
+ "document_type": "Setup",
+ "engine": "InnoDB",
+ "field_order": [
+  "service_config_tab",
+  "mapping_section",
+  "service_type_mappings",
+  "items_section",
+  "service_items",
+  "sla_general_tab",
+  "sla_schedule_section",
+  "holiday_list",
+  "col_break_sla",
+  "service_start_time",
+  "service_end_time",
+  "general_section",
+  "require_purchase_invoice_for_vendor_cost"
+ ],
+ "fields": [
+  {
+   "fieldname": "service_config_tab",
+   "fieldtype": "Tab Break",
+   "label": "Service Configuration"
+  },
+  {
+   "fieldname": "mapping_section",
+   "fieldtype": "Section Break",
+   "label": "Service Type Company Mapping"
+  },
+  {
+   "allow_bulk_edit": 1,
+   "fieldname": "service_type_mappings",
+   "fieldtype": "Table",
+   "label": "Service Type Company Mapping",
+   "options": "Internal Service Type Mapping"
+  },
+  {
+   "fieldname": "items_section",
+   "fieldtype": "Section Break",
+   "label": "Service Items Configuration"
+  },
+  {
+   "allow_bulk_edit": 1,
+   "fieldname": "service_items",
+   "fieldtype": "Table",
+   "label": "Service Items",
+   "options": "Internal Service Item Config"
+  },
+  {
+   "fieldname": "sla_general_tab",
+   "fieldtype": "Tab Break",
+   "label": "SLA & General Settings"
+  },
+  {
+   "fieldname": "sla_schedule_section",
+   "fieldtype": "Section Break",
+   "label": "SLA Schedule"
+  },
+  {
+   "description": "Holiday List used to exclude non-working days and public holidays when calculating Working Days SLAs.",
+   "fieldname": "holiday_list",
+   "fieldtype": "Link",
+   "label": "Holiday List",
+   "options": "Holiday List"
+  },
+  {
+   "fieldname": "col_break_sla",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "07:00:00",
+   "fieldname": "service_start_time",
+   "fieldtype": "Time",
+   "label": "Service Start Time"
+  },
+  {
+   "default": "15:00:00",
+   "fieldname": "service_end_time",
+   "fieldtype": "Time",
+   "label": "Service End Time"
+  },
+  {
+   "fieldname": "general_section",
+   "fieldtype": "Section Break",
+   "label": "General Settings"
+  },
+  {
+   "default": "1",
+   "description": "Require at least one submitted Purchase Invoice before a Vendor-Dependent Service Task can be completed.",
+   "fieldname": "require_purchase_invoice_for_vendor_cost",
+   "fieldtype": "Check",
+   "label": "Require Purchase Invoice Before Task Completion"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-11-28 16:03:00.000000",
+ "modified_by": "Administrator",
+ "module": "Service",
+ "name": "SLA Settings",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "role": "Service Approver",
+   "write": 1
+  },
+  {
+   "read": 1,
+   "role": "Service Provider"
+  },
+  {
+   "read": 1,
+   "role": "Service Requester"
+  }
+ ],
+ "row_format": "Dynamic",
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": []
+}

@@ -1,0 +1,50 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-12-02 00:25:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "component_category",
+  "salary_component",
+  "expense_claim_type"
+ ],
+ "fields": [
+  {
+   "fieldname": "component_category",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "label": "Component Category",
+   "options": "Per Diem\nTicket\nOther Allowance\nOther Deduction",
+   "reqd": 1
+  },
+  {
+   "fieldname": "salary_component",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Salary Component",
+   "options": "Salary Component",
+   "reqd": 1
+  },
+  {
+   "fieldname": "expense_claim_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Expense Claim Type",
+   "options": "Expense Claim Type"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-02 00:25:00.000000",
+ "modified_by": "Administrator",
+ "module": "Jabeen",
+ "name": "Business Trip Component Mapping",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

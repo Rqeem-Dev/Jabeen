@@ -1,0 +1,20 @@
+{
+ "app": "jabeen",
+ "creation": "2026-11-28 17:21:00.000000",
+ "docstatus": 0,
+ "doctype": "Desktop Icon",
+ "hidden": 0,
+ "icon": "briefcase",
+ "icon_type": "Link",
+ "idx": 1,
+ "label": "Service",
+ "link_to": "Service",
+ "link_type": "Workspace Sidebar",
+ "modified": "2026-11-28 17:21:00.000000",
+ "modified_by": "Administrator",
+ "name": "Service",
+ "owner": "Administrator",
+ "restrict_removal": 0,
+ "roles": [],
+ "standard": 1
+}

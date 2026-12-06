@@ -1,0 +1,42 @@
+{
+ "creation": "2026-11-28 17:49:00.000000",
+ "docstatus": 0,
+ "doctype": "Page",
+ "icon": "layout-dashboard",
+ "idx": 0,
+ "island": "jabeen.service_dashboard",
+ "modified": "2026-11-28 17:49:00.000000",
+ "modified_by": "Administrator",
+ "module": "Service",
+ "name": "service-dashboard",
+ "owner": "Administrator",
+ "page_name": "service-dashboard",
+ "roles": [
+  {
+   "role": "System Manager"
+  },
+  {
+   "role": "Service Requester"
+  },
+  {
+   "role": "Service Approver"
+  },
+  {
+   "role": "Executive Approver"
+  },
+  {
+   "role": "Service Provider"
+  },
+  {
+   "role": "Finance Reviewer"
+  },
+  {
+   "role": "Technical Reviewer"
+  }
+ ],
+ "standard": "Yes",
+ "style": null,
+ "system_page": 0,
+ "title": "Service Dashboard",
+ "type": "Frappe UI"
+}
