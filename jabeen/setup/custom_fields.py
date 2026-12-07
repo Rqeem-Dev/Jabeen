@@ -45,12 +45,34 @@ def _procurement_reference_fields(
 
 
 APP_OWNED_CUSTOM_FIELDS: dict[str, list[dict]] = {
-	"Material Request": _procurement_reference_fields(
-		section_fieldname="jabeen_external_ref_section",
-		section_label="Internal Service Procurement Reference",
-		insert_after="work_order",
-		allow_on_submit=False,
-	),
+	"Material Request": [
+		*_procurement_reference_fields(
+			section_fieldname="jabeen_external_ref_section",
+			section_label="Internal Service Procurement Reference",
+			insert_after="work_order",
+			allow_on_submit=False,
+		),
+		{
+			"fieldname": "department",
+			"fieldtype": "Link",
+			"options": "Department",
+			"label": "Department",
+			"insert_after": "per_received",
+			"in_standard_filter": 1,
+			"module": APP_MODULE,
+		},
+		{
+			"fieldname": "jabeen_request_type",
+			"fieldtype": "Select",
+			"options": "\nService\nMaterial",
+			"label": "Request Type",
+			"insert_after": "material_request_type",
+			"depends_on": "eval:doc.material_request_type == 'Purchase'",
+			"mandatory_depends_on": "eval:doc.material_request_type == 'Purchase'",
+			"in_standard_filter": 1,
+			"module": APP_MODULE,
+		},
+	],
 	"Task": [
 		{
 			"fieldname": "jabeen_internal_service_section",
@@ -185,6 +207,8 @@ APP_OWNED_CUSTOM_FIELDS: dict[str, list[dict]] = {
 DATA_BEARING_CUSTOM_FIELDS: list[tuple[str, str]] = [
 	("Material Request", "jabeen_source_task"),
 	("Material Request", "jabeen_source_service_request"),
+	("Material Request", "department"),
+	("Material Request", "jabeen_request_type"),
 	("Task", "jabeen_service_request"),
 	("Task", "jabeen_completion_details"),
 	("Purchase Order", "jabeen_source_task"),

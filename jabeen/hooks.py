@@ -14,6 +14,11 @@ doctype_js = {
 	"Task": "public/js/task.js",
 	"SLA Settings": "public/js/sla_settings.js",
 	"Payroll Settings": "public/js/payroll_settings.js",
+	"Material Request": "public/js/material_request.js",
+}
+
+doctype_list_js = {
+	"Material Request": "public/js/material_request_list.js",
 }
 
 # Installation & Uninstallation
@@ -28,24 +33,39 @@ before_uninstall = "jabeen.setup.uninstall.before_uninstall"
 
 permission_query_conditions = {
 	"Service Request": "jabeen.overrides.permissions.get_service_request_permission_query_conditions",
+	"Material Request": "jabeen.overrides.permissions.get_material_request_permission_query_conditions",
 }
 
 has_permission = {
 	"Service Request": "jabeen.overrides.permissions.has_service_request_permission",
 	"Task": "jabeen.overrides.permissions.has_task_permission",
+	"Material Request": "jabeen.overrides.permissions.has_material_request_permission",
 }
 
 # Document Events
 # ---------------
 
 doc_events = {
+	"Material Request": {
+		"before_insert": "jabeen.services.procurement_manager.set_material_request_defaults",
+		"validate": "jabeen.services.procurement_manager.set_material_request_defaults",
+	},
+	"Request for Quotation": {
+		"validate": "jabeen.services.procurement_manager.validate_buyer_on_procurement_doc",
+	},
+	"Supplier Quotation": {
+		"validate": "jabeen.services.procurement_manager.validate_buyer_on_procurement_doc",
+	},
 	"Task": {
 		"validate": "jabeen.services.internal_service_manager.validate_internal_service_task",
 		"on_update": "jabeen.services.internal_service_manager.handle_task_completion",
 	},
 	"Purchase Order": {
 		"before_insert": "jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
-		"validate": "jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
+		"validate": [
+			"jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
+			"jabeen.services.procurement_manager.validate_buyer_on_procurement_doc",
+		],
 	},
 	"Purchase Receipt": {
 		"before_insert": "jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",

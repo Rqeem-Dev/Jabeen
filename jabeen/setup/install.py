@@ -34,6 +34,7 @@ def after_install():
 	seed_cities()
 	seed_business_trip_policies()
 	ensure_business_trip_workflow()
+	ensure_procurement_roles_and_permissions()
 	ensure_service_desktop_icon_in_layouts()
 
 
@@ -47,6 +48,7 @@ def after_migrate():
 	seed_cities()
 	seed_business_trip_policies()
 	ensure_business_trip_workflow()
+	ensure_procurement_roles_and_permissions()
 	ensure_service_desktop_icon_in_layouts()
 
 
@@ -558,3 +560,28 @@ def ensure_business_trip_workflow():
 		}
 	)
 	wf.insert(ignore_permissions=True)
+
+
+def ensure_procurement_roles_and_permissions():
+	"""Idempotently create Finance Specialist / Section Head / Buyer roles and Material Request role permissions."""
+	from frappe.permissions import add_permission, update_permission_property
+
+	for role_name in ("Finance Specialist", "Section Head", "Buyer"):
+		if not frappe.db.exists("Role", role_name):
+			frappe.get_doc({"doctype": "Role", "role_name": role_name, "desk_access": 1}).insert(
+				ignore_permissions=True
+			)
+
+	for role_name, submit_perm in (
+		("Direct Manager", 0),
+		("Finance Specialist", 0),
+		("Accounts Manager", 0),
+		("Section Head", 1),
+		("Buyer", 0),
+	):
+		if not frappe.db.exists("Custom DocPerm", {"parent": "Material Request", "role": role_name, "permlevel": 0}):
+			add_permission("Material Request", role_name, 0)
+		update_permission_property("Material Request", role_name, 0, "read", 1)
+		update_permission_property("Material Request", role_name, 0, "write", 1)
+		if submit_perm:
+			update_permission_property("Material Request", role_name, 0, "submit", 1)

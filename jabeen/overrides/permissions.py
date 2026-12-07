@@ -49,6 +49,54 @@ def has_task_permission(doc, ptype="read", user=None) -> bool:
 	return doc.company in companies or doc.jabeen_requesting_company in companies
 
 
+PR_MANAGER_ROLES = {
+	"System Manager",
+	"Direct Manager",
+	"Finance Specialist",
+	"Accounts Manager",
+	"Purchase Manager",
+	"Section Head",
+}
+
+
+def get_material_request_permission_query_conditions(user: str | None = None) -> str:
+	"""Restrict Buyer-role users to Purchase Material Requests assigned to them via standard _assign."""
+	user = user or frappe.session.user
+	if not user or user == "Administrator":
+		return ""
+
+	roles = set(frappe.get_roles(user))
+	if roles & PR_MANAGER_ROLES:
+		return ""
+
+	if "Buyer" in roles:
+		escaped_user = frappe.db.escape(user)
+		escaped_like = frappe.db.escape(f'%"{user}"%')
+		return (
+			f"(`tabMaterial Request`.`material_request_type` != 'Purchase' "
+			f"or COALESCE(`tabMaterial Request`.`_assign`, '') LIKE {escaped_like} "
+			f"or `tabMaterial Request`.`owner` = {escaped_user})"
+		)
+
+	return ""
+
+
+def has_material_request_permission(doc, ptype="read", user=None) -> bool:
+	user = user or frappe.session.user
+	if not user or user == "Administrator":
+		return True
+
+	roles = set(frappe.get_roles(user))
+	if roles & PR_MANAGER_ROLES:
+		return True
+
+	if "Buyer" in roles and doc.get("material_request_type") == "Purchase":
+		assignees = frappe.parse_json(doc.get("_assign") or "[]") or []
+		return user in assignees or doc.get("owner") == user
+
+	return True
+
+
 def _get_user_companies(user: str) -> list[str]:
 	try:
 		from company_global_filter.hook_functions.global_company_filter import get_user_company
