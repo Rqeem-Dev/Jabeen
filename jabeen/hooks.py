@@ -15,6 +15,7 @@ doctype_js = {
 	"SLA Settings": "public/js/sla_settings.js",
 	"Payroll Settings": "public/js/payroll_settings.js",
 	"Material Request": "public/js/material_request.js",
+	"Overtime Request": "public/js/overtime_request.js",
 }
 
 doctype_list_js = {
