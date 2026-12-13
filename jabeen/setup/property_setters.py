@@ -63,4 +63,22 @@ APP_OWNED_PROPERTY_SETTERS: list[dict] = [
 		"property_type": "Check",
 		"module": "Jabeen",
 	},
+	{
+		"doc_type": "Item",
+		"doctype_or_field": "DocField",
+		"field_name": "disabled",
+		"property": "read_only",
+		"value": "1",
+		"property_type": "Check",
+		"module": "Jabeen",
+	},
+	{
+		"doc_type": "Item",
+		"doctype_or_field": "DocField",
+		"field_name": "disabled",
+		"property": "default",
+		"value": "1",
+		"property_type": "Text",
+		"module": "Jabeen",
+	},
 ]

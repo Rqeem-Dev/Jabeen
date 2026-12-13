@@ -161,3 +161,59 @@ def get_material_request_items(doctype, txt, searchfield, start, page_len, filte
 			"page_len": int(page_len),
 		},
 	)
+
+
+def handle_item_workflow_assignment(doc, method=None):
+	"""Auto-assign Item to Accounts User(s) on Awaiting Accounts Approval and close ToDos on decision."""
+	from frappe.desk.form import assign_to
+
+	state = doc.get("workflow_state")
+	if state == "Awaiting Accounts":
+		accounts_users = frappe.db.sql(
+			"""
+			SELECT DISTINCT u.name
+			FROM `tabUser` u
+			INNER JOIN `tabHas Role` hr ON hr.parent = u.name AND hr.parenttype = 'User'
+			WHERE u.enabled = 1
+			  AND u.name NOT IN ('Administrator', 'Guest')
+			  AND hr.role = 'Accounts Officer'
+			""",
+			pluck=True,
+		)
+		if not accounts_users:
+			return
+		existing = set(
+			frappe.get_all(
+				"ToDo",
+				filters={"reference_type": "Item", "reference_name": doc.name, "status": "Open"},
+				pluck="allocated_to",
+			)
+		)
+		to_assign = [u for u in accounts_users if u not in existing]
+		if to_assign:
+			assign_to.add(
+				{
+					"assign_to": to_assign,
+					"doctype": "Item",
+					"name": doc.name,
+					"description": _("Item {0} ({1}) is awaiting Accounts approval.").format(
+						doc.name, doc.item_name or doc.name
+					),
+				}
+			)
+	elif state in ("Approved", "Rejected"):
+		open_todos = frappe.get_all(
+			"ToDo",
+			filters={"reference_type": "Item", "reference_name": doc.name, "status": "Open"},
+			pluck="name",
+		)
+		for todo_name in open_todos:
+			frappe.db.set_value("ToDo", todo_name, "status", "Closed")
+
+
+def enforce_item_disabled_until_approved(doc, method=None):
+	"""Force Item.disabled = 1 until Item Approval workflow reaches Approved."""
+	if not frappe.db.exists("Workflow", {"document_type": "Item", "is_active": 1}):
+		return
+	if doc.get("workflow_state") != "Approved":
+		doc.disabled = 1

@@ -32,7 +32,6 @@ def after_install():
 	sync_property_setters()
 	seed_default_service_types()
 	seed_cities()
-	ensure_business_trip_workflow()
 	ensure_overtime_request_permlevels()
 	ensure_procurement_roles_and_permissions()
 	ensure_service_desktop_icon_in_layouts()
@@ -46,7 +45,6 @@ def after_migrate():
 	sync_property_setters()
 	seed_default_service_types()
 	seed_cities()
-	ensure_business_trip_workflow()
 	ensure_overtime_request_permlevels()
 	ensure_procurement_roles_and_permissions()
 	ensure_service_desktop_icon_in_layouts()
@@ -319,154 +317,6 @@ def seed_cities():
 			existing.add((city_clean, country))
 
 
-def ensure_business_trip_workflow():
-	"""Idempotently create/sync Business Trip Approval workflow matching Overtime Request Approval."""
-	if not frappe.db.exists("DocType", "Business Trip"):
-		return
-
-	states = [
-		("Draft", "0", "All", ""),
-		("Awaiting Direct Manager", "0", "Direct Manager", "Warning"),
-		("Awaiting Sector Manager", "0", "Sector Manager", "Warning"),
-		("Awaiting HR Officer", "0", "HR Officer", "Warning"),
-		("Awaiting HR Manager", "0", "HR Manager", "Warning"),
-		("Awaiting CEO", "0", "CEO", "Warning"),
-		("Approved", "1", "CEO", "Success"),
-		("Rejected", "0", "Employee", "Danger"),
-	]
-	for state_name, _, _, style in states:
-		if not frappe.db.exists("Workflow State", state_name):
-			frappe.get_doc(
-				{
-					"doctype": "Workflow State",
-					"workflow_state_name": state_name,
-					"style": style,
-				}
-			).insert(ignore_permissions=True)
-
-	for action_name in ("Submit", "Approve", "Reject"):
-		if not frappe.db.exists("Workflow Action Master", action_name):
-			frappe.get_doc(
-				{
-					"doctype": "Workflow Action Master",
-					"workflow_action_name": action_name,
-				}
-			).insert(ignore_permissions=True)
-
-	transitions_def = [
-		{
-			"state": "Draft",
-			"action": "Submit",
-			"next_state": "Awaiting Direct Manager",
-			"allowed": "All",
-		},
-		{
-			"state": "Awaiting Direct Manager",
-			"action": "Approve",
-			"next_state": "Awaiting Sector Manager",
-			"allowed": "Direct Manager",
-			"condition": 'has_department_approver(doc, "Sector Manager")',
-		},
-		{
-			"state": "Awaiting Direct Manager",
-			"action": "Approve",
-			"next_state": "Awaiting HR Officer",
-			"allowed": "Direct Manager",
-			"condition": 'not has_department_approver(doc, "Sector Manager")',
-		},
-		{
-			"state": "Awaiting Sector Manager",
-			"action": "Approve",
-			"next_state": "Awaiting HR Officer",
-			"allowed": "Sector Manager",
-		},
-		{
-			"state": "Awaiting HR Officer",
-			"action": "Approve",
-			"next_state": "Awaiting HR Manager",
-			"allowed": "HR Officer",
-		},
-		{
-			"state": "Awaiting HR Manager",
-			"action": "Approve",
-			"next_state": "Awaiting CEO",
-			"allowed": "HR Manager",
-		},
-		{
-			"state": "Awaiting CEO",
-			"action": "Approve",
-			"next_state": "Approved",
-			"allowed": "CEO",
-		},
-		{
-			"state": "Awaiting Direct Manager",
-			"action": "Reject",
-			"next_state": "Rejected",
-			"allowed": "Direct Manager",
-		},
-		{
-			"state": "Awaiting Sector Manager",
-			"action": "Reject",
-			"next_state": "Rejected",
-			"allowed": "Sector Manager",
-		},
-		{
-			"state": "Awaiting HR Officer",
-			"action": "Reject",
-			"next_state": "Rejected",
-			"allowed": "HR Officer",
-		},
-		{
-			"state": "Awaiting HR Manager",
-			"action": "Reject",
-			"next_state": "Rejected",
-			"allowed": "HR Manager",
-		},
-		{
-			"state": "Awaiting CEO",
-			"action": "Reject",
-			"next_state": "Rejected",
-			"allowed": "CEO",
-		},
-	]
-
-	if frappe.db.exists("Workflow", "Business Trip Approval"):
-		wf = frappe.get_doc("Workflow", "Business Trip Approval")
-		changed = False
-		for s in wf.states:
-			if s.state == "Draft" and s.allow_edit != "All":
-				s.allow_edit = "All"
-				changed = True
-		for t in wf.transitions:
-			if t.state == "Draft" and t.action == "Submit" and t.allowed != "All":
-				t.allowed = "All"
-				changed = True
-		if changed:
-			wf.save(ignore_permissions=True)
-		return
-
-	wf = frappe.get_doc(
-		{
-			"doctype": "Workflow",
-			"workflow_name": "Business Trip Approval",
-			"document_type": "Business Trip",
-			"is_active": 1,
-			"send_email_alert": 1,
-			"workflow_state_field": "workflow_state",
-			"states": [
-				{
-					"state": state,
-					"doc_status": doc_status,
-					"allow_edit": allow_edit,
-				}
-				for state, doc_status, allow_edit, _ in states
-			],
-			"transitions": transitions_def,
-		}
-	)
-	wf.insert(ignore_permissions=True)
-
-
 def ensure_overtime_request_permlevels():
 	"""Configure permlevel 2 on Overtime Request so Posting Date is read-only for non-HR and editable for HR."""
 	from frappe.permissions import add_permission, update_permission_property
@@ -495,22 +345,32 @@ def ensure_procurement_roles_and_permissions():
 	"""Idempotently create Finance Specialist / Section Head / Buyer roles and Material Request role permissions."""
 	from frappe.permissions import add_permission, update_permission_property
 
-	for role_name in ("Finance Specialist", "Section Head", "Buyer"):
+	for role_name in ("Finance Specialist", "Section Head", "Buyer", "Accounts Officer"):
 		if not frappe.db.exists("Role", role_name):
 			frappe.get_doc({"doctype": "Role", "role_name": role_name, "desk_access": 1}).insert(
 				ignore_permissions=True
 			)
 
-	for role_name, submit_perm in (
-		("Direct Manager", 0),
-		("Finance Specialist", 0),
-		("Accounts Manager", 0),
-		("Section Head", 1),
-		("Buyer", 0),
-	):
-		if not frappe.db.exists("Custom DocPerm", {"parent": "Material Request", "role": role_name, "permlevel": 0}):
-			add_permission("Material Request", role_name, 0)
-		update_permission_property("Material Request", role_name, 0, "read", 1)
-		update_permission_property("Material Request", role_name, 0, "write", 1)
-		if submit_perm:
-			update_permission_property("Material Request", role_name, 0, "submit", 1)
+	for dt in ("Material Request", "Purchase Order"):
+		for role_name, submit_perm in (
+			("Direct Manager", 0),
+			("Finance Specialist", 0),
+			("Accounts Manager", 0),
+			("Section Head", 1),
+			("Buyer", 0),
+		):
+			if not frappe.db.exists("Custom DocPerm", {"parent": dt, "role": role_name, "permlevel": 0}):
+				add_permission(dt, role_name, 0)
+			update_permission_property(dt, role_name, 0, "read", 1)
+			update_permission_property(dt, role_name, 0, "write", 1)
+			if dt == "Purchase Order" and role_name == "Buyer":
+				update_permission_property(dt, role_name, 0, "create", 1)
+			if submit_perm:
+				update_permission_property(dt, role_name, 0, "submit", 1)
+
+	for role_name in ("Accounts Officer", "Buyer"):
+		if not frappe.db.exists("Custom DocPerm", {"parent": "Item", "role": role_name, "permlevel": 0}):
+			add_permission("Item", role_name, 0)
+		update_permission_property("Item", role_name, 0, "read", 1)
+		update_permission_property("Item", role_name, 0, "write", 1)
+		update_permission_property("Item", role_name, 0, "create", 1)

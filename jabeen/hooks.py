@@ -81,6 +81,10 @@ doc_events = {
 		"validate": "jabeen.services.payroll_utils.populate_section_manager",
 		"on_submit": "jabeen.services.payroll_utils.on_overtime_request_submit",
 	},
+	"Item": {
+		"validate": "jabeen.services.procurement_manager.enforce_item_disabled_until_approved",
+		"on_update": "jabeen.services.procurement_manager.handle_item_workflow_assignment",
+	},
 }
 
 # Scheduled Tasks
