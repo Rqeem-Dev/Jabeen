@@ -159,6 +159,33 @@ APP_OWNED_CUSTOM_FIELDS: dict[str, list[dict]] = {
 	"Purchase Order": _procurement_reference_fields(),
 	"Purchase Receipt": _procurement_reference_fields(),
 	"Purchase Invoice": _procurement_reference_fields(),
+	"Overtime Request": [
+		{
+			"fieldname": "more_info_tab",
+			"fieldtype": "Tab Break",
+			"label": "More Info",
+			"insert_after": "amended_from",
+			"module": APP_MODULE,
+		},
+		{
+			"fieldname": "section_manager",
+			"fieldtype": "Link",
+			"options": "User",
+			"label": "Section Manager",
+			"insert_after": "more_info_tab",
+			"read_only": 1,
+			"no_copy": 1,
+			"module": APP_MODULE,
+		},
+		{
+			"fieldname": "connections_tab",
+			"fieldtype": "Tab Break",
+			"label": "Connections",
+			"insert_after": "section_manager",
+			"show_dashboard": 1,
+			"module": APP_MODULE,
+		},
+	],
 	"Payroll Settings": [
 		{
 			"fieldname": "business_trip_policy_tab",

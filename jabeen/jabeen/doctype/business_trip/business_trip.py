@@ -4,7 +4,9 @@
 import frappe
 from frappe import _
 from frappe.model.document import Document
-from frappe.utils import cint, date_diff, flt, get_last_day, get_link_to_form, getdate
+from frappe.utils import cint, date_diff, flt, get_last_day, get_link_to_form, getdate, today
+
+from jabeen.services.payroll_utils import populate_section_manager, resolve_salary_slip_date
 
 
 def resolve_travel_type(company: str | None, to_country: str | None) -> str:
@@ -140,6 +142,7 @@ class BusinessTrip(Document):
 		self.direct_manager = (
 			frappe.db.get_value("Employee", reports_to, "user_id") if reports_to else None
 		)
+		populate_section_manager(self)
 
 	def _apply_policy_defaults(self):
 		if not self.employee or not self.to_country:
@@ -226,6 +229,14 @@ class BusinessTrip(Document):
 		}
 
 	def on_submit(self):
+		if self.processing_type == "Payroll":
+			salary_slip_date = resolve_salary_slip_date(
+				self.company, self.end_date or self.start_date or self.posting_date, employee=self.employee
+			)
+			self.db_set("posting_date", salary_slip_date)
+		elif self.processing_type == "Expense Claim":
+			self.db_set("posting_date", getdate(today()))
+
 		if not self._get_component_amounts():
 			return
 		if self.processing_type == "Payroll":
@@ -235,7 +246,7 @@ class BusinessTrip(Document):
 
 	def _create_additional_salary(self):
 		mappings = self._get_component_mappings()
-		payroll_date = get_last_day(getdate(self.end_date or self.posting_date))
+		payroll_date = getdate(self.posting_date) if self.posting_date else get_last_day(getdate(self.end_date or today()))
 		first_add_sal = None
 
 		for category, amt, _sign in self._get_component_amounts():
@@ -273,6 +284,9 @@ class BusinessTrip(Document):
 	def _create_expense_claim(self):
 		mappings = self._get_component_mappings()
 		payable_account = frappe.get_cached_value("Company", self.company, "default_payable_account")
+		cost_center = frappe.get_cached_value("Employee", self.employee, "payroll_cost_center") or frappe.get_cached_value(
+			"Company", self.company, "cost_center"
+		)
 		deduction_remaining = flt(self.other_deduction, 2)
 		expense_rows = []
 
@@ -302,6 +316,7 @@ class BusinessTrip(Document):
 					"description": _("{0} - {1}").format(self.name, category),
 					"amount": net_amt,
 					"sanctioned_amount": net_amt,
+					"cost_center": cost_center,
 				}
 			)
 
@@ -313,13 +328,16 @@ class BusinessTrip(Document):
 				"doctype": "Expense Claim",
 				"employee": self.employee,
 				"company": self.company,
-				"posting_date": self.posting_date or self.end_date,
+				"posting_date": getdate(today()),
+				"approval_status": "Approved",
 				"payable_account": payable_account,
+				"cost_center": cost_center,
 				"expenses": expense_rows,
 			}
 		)
 		claim.flags.ignore_permissions = True
 		claim.insert(ignore_permissions=True)
+		claim.submit()
 		self.db_set("expense_claim", claim.name)
 
 	def on_cancel(self):

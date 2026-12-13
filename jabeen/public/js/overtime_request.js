@@ -3,6 +3,14 @@
 
 frappe.ui.form.on("Overtime Request", {
 	refresh(frm) {
+		if (frm.fields_dict.direct_manager && frm.fields_dict.section_manager) {
+			const $dm = $(frm.fields_dict.direct_manager.wrapper);
+			const $sm = $(frm.fields_dict.section_manager.wrapper);
+			if ($dm.length && $sm.length && $dm.parent()[0] !== $sm.parent()[0]) {
+				$sm.before($dm);
+			}
+		}
+
 		const is_hr = frappe.user.has_role(["HR Officer", "HR Manager"]);
 		const allowed_states = ["Awaiting HR Officer", "Awaiting HR Manager"];
 		if (

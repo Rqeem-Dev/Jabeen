@@ -44,6 +44,7 @@
   "designation",
   "amended_from",
   "direct_manager",
+  "section_manager",
   "connections_tab",
   "additional_salary",
   "cb_conn_1",
@@ -74,7 +75,7 @@
    "default": "Today",
    "fieldname": "posting_date",
    "fieldtype": "Date",
-   "label": "Posting Date",
+   "label": "Salary Slip Date",
    "permlevel": 2,
    "reqd": 1
   },
@@ -299,8 +300,16 @@
   {
    "fieldname": "direct_manager",
    "fieldtype": "Link",
-   "hidden": 1,
+   "hidden": 0,
    "label": "Direct Manager",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_manager",
+   "fieldtype": "Link",
+   "label": "Section Manager",
+   "no_copy": 1,
    "options": "User",
    "read_only": 1
   },
@@ -313,6 +322,7 @@
   {
    "fieldname": "additional_salary",
    "fieldtype": "Link",
+   "hidden": 1,
    "label": "Additional Salary",
    "no_copy": 1,
    "options": "Additional Salary",
@@ -325,6 +335,7 @@
   {
    "fieldname": "expense_claim",
    "fieldtype": "Link",
+   "hidden": 1,
    "label": "Expense Claim",
    "no_copy": 1,
    "options": "Expense Claim",

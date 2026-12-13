@@ -16,6 +16,7 @@ doctype_js = {
 	"Payroll Settings": "public/js/payroll_settings.js",
 	"Material Request": "public/js/material_request.js",
 	"Overtime Request": "public/js/overtime_request.js",
+	"Payroll Entry": "public/js/payroll_entry.js",
 }
 
 doctype_list_js = {
@@ -76,6 +77,10 @@ doc_events = {
 		"before_insert": "jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
 		"validate": "jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
 	},
+	"Overtime Request": {
+		"validate": "jabeen.services.payroll_utils.populate_section_manager",
+		"on_submit": "jabeen.services.payroll_utils.on_overtime_request_submit",
+	},
 }
 
 # Scheduled Tasks
@@ -96,4 +101,6 @@ override_doctype_dashboards = {
 	"Purchase Order": "jabeen.overrides.dashboards.extend_purchase_order_dashboard",
 	"Purchase Receipt": "jabeen.overrides.dashboards.extend_purchase_receipt_dashboard",
 	"Purchase Invoice": "jabeen.overrides.dashboards.extend_purchase_invoice_dashboard",
+	"Overtime Request": "jabeen.overrides.hr_dashboards.extend_overtime_request_dashboard",
+	"Business Trip": "jabeen.overrides.hr_dashboards.extend_business_trip_dashboard",
 }

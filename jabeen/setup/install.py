@@ -32,7 +32,6 @@ def after_install():
 	sync_property_setters()
 	seed_default_service_types()
 	seed_cities()
-	seed_business_trip_policies()
 	ensure_business_trip_workflow()
 	ensure_overtime_request_permlevels()
 	ensure_procurement_roles_and_permissions()
@@ -47,7 +46,6 @@ def after_migrate():
 	sync_property_setters()
 	seed_default_service_types()
 	seed_cities()
-	seed_business_trip_policies()
 	ensure_business_trip_workflow()
 	ensure_overtime_request_permlevels()
 	ensure_procurement_roles_and_permissions()
@@ -319,116 +317,6 @@ def seed_cities():
 			)
 			doc.insert(ignore_permissions=True)
 			existing.add((city_clean, country))
-
-
-def seed_business_trip_policies():
-	"""Seed default Business Trip Allowance and Rest Days policies in Payroll Settings if empty."""
-	if not frappe.db.exists("DocType", "Business Trip Allowance Policy") or not frappe.db.exists(
-		"DocType", "Business Trip Rest Days Policy"
-	):
-		return
-
-	ps = frappe.get_doc("Payroll Settings")
-	changed = False
-
-	if frappe.db.exists("DocType", "Business Trip Component Mapping") and not ps.get(
-		"business_trip_component_mappings"
-	):
-		default_claim_type = "Travel" if frappe.db.exists("Expense Claim Type", "Travel") else None
-		component_presets = [
-			("Per Diem", "Business Trip Per Diem", default_claim_type),
-			("Ticket", "Business Trip Ticket", default_claim_type),
-			("Other Allowance", "Business Trip Other Allowance", default_claim_type),
-			("Other Deduction", "Business Trip Other Deduction", default_claim_type),
-		]
-		for category, comp_name, claim_type in component_presets:
-			if frappe.db.exists("Salary Component", comp_name):
-				ps.append(
-					"business_trip_component_mappings",
-					{
-						"component_category": category,
-						"salary_component": comp_name,
-						"expense_claim_type": claim_type,
-					},
-				)
-				changed = True
-
-	if not ps.get("business_trip_allowance_policies"):
-		allowance_presets = [
-			("Chief Executive Officer", 0, "Business", 1500, 3500),
-			("Managing Director", 0, "Business", 1500, 3500),
-			("General Manager", 0, "Business", 1400, 3300),
-			("Advisor", 0, "Business", 1400, 3300),
-			("Manager", 0, "Business", 1300, 3000),
-			("HR Manager", 0, "Business", 1300, 3000),
-			("Finance Manager", 0, "Business", 1300, 3000),
-			("Section Head", 0, "Business", 1200, 2700),
-			("Supervisor", 0, "Economy", 1100, 2300),
-			("Specialist", 0, "Economy", 1100, 2300),
-			(None, 1, "Economy", 950, 1550),
-		]
-		for desig, is_default, ticket_class, dom, intl in allowance_presets:
-			if desig and not frappe.db.exists("Designation", desig):
-				continue
-			ps.append(
-				"business_trip_allowance_policies",
-				{
-					"designation": desig,
-					"is_default": is_default,
-					"ticket_class": ticket_class,
-					"domestic_allowance": dom,
-					"international_allowance": intl,
-				},
-			)
-		changed = True
-
-	if not ps.get("business_trip_rest_days_policies"):
-		rest_days_presets = [
-			("Saudi Arabia", 1, 1),
-			# GCC & Arab Countries
-			("United Arab Emirates", 2, 1),
-			("Kuwait", 2, 1),
-			("Bahrain", 2, 1),
-			("Qatar", 2, 1),
-			("Oman", 2, 1),
-			("Jordan", 2, 1),
-			("Egypt", 2, 1),
-			# Asia, Europe & UK
-			("United Kingdom", 2, 2),
-			("Germany", 2, 2),
-			("France", 2, 2),
-			("Italy", 2, 2),
-			("Spain", 2, 2),
-			("Switzerland", 2, 2),
-			("Turkey", 2, 2),
-			("India", 2, 2),
-			("Malaysia", 2, 2),
-			("Singapore", 2, 2),
-			("South Korea", 2, 2),
-			# Americas, China, Australia, Japan, Hong Kong
-			("United States", 2, 3),
-			("Canada", 2, 3),
-			("Brazil", 2, 3),
-			("China", 2, 3),
-			("Australia", 2, 3),
-			("Japan", 2, 3),
-			("Hong Kong", 2, 3),
-		]
-		for country, rest_days, travel_days in rest_days_presets:
-			if not frappe.db.exists("Country", country):
-				continue
-			ps.append(
-				"business_trip_rest_days_policies",
-				{
-					"country": country,
-					"rest_days": rest_days,
-					"travel_days": travel_days,
-				},
-			)
-		changed = True
-
-	if changed:
-		ps.save(ignore_permissions=True)
 
 
 def ensure_business_trip_workflow():
