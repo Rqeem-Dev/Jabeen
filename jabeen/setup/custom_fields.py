@@ -228,6 +228,52 @@ APP_OWNED_CUSTOM_FIELDS: dict[str, list[dict]] = {
 			"module": APP_MODULE,
 		},
 	],
+	"HR Settings": [
+		{
+			"fieldname": "custom_enable_non_gcc_auto_reject",
+			"fieldtype": "Check",
+			"label": "Auto-Reject Non-GCC Applicants",
+			"default": "1",
+			"insert_after": "feedback_reminder_notification_template",
+			"module": APP_MODULE,
+		},
+		{
+			"fieldname": "custom_allowed_applicant_countries",
+			"fieldtype": "Table MultiSelect",
+			"options": "Allowed Applicant Country",
+			"label": "Allowed Countries (GCC / Exceptions)",
+			"insert_after": "custom_enable_non_gcc_auto_reject",
+			"depends_on": "eval:doc.custom_enable_non_gcc_auto_reject",
+			"module": APP_MODULE,
+		},
+	],
+	"Job Offer": [
+		{
+			"fieldname": "custom_prerequisite_tab",
+			"fieldtype": "Tab Break",
+			"label": "Prerequisite",
+			"insert_after": "offer_terms",
+			"module": APP_MODULE,
+		},
+		{
+			"fieldname": "custom_medical_verification",
+			"fieldtype": "Attach",
+			"label": "Medical Verification",
+			"insert_after": "custom_prerequisite_tab",
+			"allow_on_submit": 1,
+			"mandatory_depends_on": "eval:doc.status=='Accepted'",
+			"module": APP_MODULE,
+		},
+		{
+			"fieldname": "custom_police_verification",
+			"fieldtype": "Attach",
+			"label": "Police Verification",
+			"insert_after": "custom_medical_verification",
+			"allow_on_submit": 1,
+			"mandatory_depends_on": "eval:doc.status=='Accepted'",
+			"module": APP_MODULE,
+		},
+	],
 }
 
 # Custom fields that can hold business data (used by uninstall retention checks)
@@ -245,4 +291,7 @@ DATA_BEARING_CUSTOM_FIELDS: list[tuple[str, str]] = [
 	("Payroll Settings", "business_trip_allowance_policies"),
 	("Payroll Settings", "business_trip_rest_days_policies"),
 	("Payroll Settings", "business_trip_ticket_policies"),
+	("HR Settings", "custom_allowed_applicant_countries"),
+	("Job Offer", "custom_medical_verification"),
+	("Job Offer", "custom_police_verification"),
 ]

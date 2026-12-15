@@ -17,6 +17,7 @@ doctype_js = {
 	"Material Request": "public/js/material_request.js",
 	"Overtime Request": "public/js/overtime_request.js",
 	"Payroll Entry": "public/js/payroll_entry.js",
+	"Job Offer": "public/js/job_offer.js",
 }
 
 doctype_list_js = {
@@ -84,6 +85,14 @@ doc_events = {
 	"Item": {
 		"validate": "jabeen.services.procurement_manager.enforce_item_disabled_until_approved",
 		"on_update": "jabeen.services.procurement_manager.handle_item_workflow_assignment",
+	},
+	"Job Applicant": {
+		"before_insert": "jabeen.services.recruitment_manager.validate_job_applicant",
+		"validate": "jabeen.services.recruitment_manager.validate_job_applicant",
+	},
+	"Job Offer": {
+		"validate": "jabeen.services.recruitment_manager.validate_job_offer_prerequisites",
+		"on_update_after_submit": "jabeen.services.recruitment_manager.validate_job_offer_prerequisites",
 	},
 }
 

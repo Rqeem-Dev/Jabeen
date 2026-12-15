@@ -35,6 +35,8 @@ def after_install():
 	ensure_overtime_request_permlevels()
 	ensure_procurement_roles_and_permissions()
 	ensure_service_desktop_icon_in_layouts()
+	seed_hr_settings_allowed_countries()
+	configure_job_application_web_form()
 
 
 def after_migrate():
@@ -48,6 +50,8 @@ def after_migrate():
 	ensure_overtime_request_permlevels()
 	ensure_procurement_roles_and_permissions()
 	ensure_service_desktop_icon_in_layouts()
+	seed_hr_settings_allowed_countries()
+	configure_job_application_web_form()
 
 
 def migrate_legacy_service_types_and_settings():
@@ -67,7 +71,9 @@ def migrate_legacy_service_types_and_settings():
 					}
 				).insert(ignore_permissions=True)
 
-	if frappe.db.exists("DocType", "Internal Service Settings") and frappe.db.exists("DocType", "SLA Settings"):
+	if frappe.db.exists("DocType", "Internal Service Settings") and frappe.db.exists(
+		"DocType", "SLA Settings"
+	):
 		old_settings = frappe.get_doc("Internal Service Settings")
 		new_settings = frappe.get_doc("SLA Settings")
 		if not new_settings.service_type_mappings and not new_settings.service_items:
@@ -105,17 +111,16 @@ def migrate_legacy_service_types_and_settings():
 def cleanup_obsolete_metadata():
 	"""Remove obsolete app-owned Custom Fields, Property Setters, and retired DocTypes."""
 	expected_cf = {
-		(dt, field["fieldname"])
-		for dt, fields in APP_OWNED_CUSTOM_FIELDS.items()
-		for field in fields
+		(dt, field["fieldname"]) for dt, fields in APP_OWNED_CUSTOM_FIELDS.items() for field in fields
 	}
-	for cf in frappe.get_all("Custom Field", filters={"module": APP_MODULE}, fields=["name", "dt", "fieldname"]):
+	for cf in frappe.get_all(
+		"Custom Field", filters={"module": APP_MODULE}, fields=["name", "dt", "fieldname"]
+	):
 		if (cf.dt, cf.fieldname) not in expected_cf:
 			frappe.delete_doc("Custom Field", cf.name, ignore_permissions=True, force=True)
 
 	expected_ps = {
-		(ps["doc_type"], ps.get("field_name"), ps["property"])
-		for ps in APP_OWNED_PROPERTY_SETTERS
+		(ps["doc_type"], ps.get("field_name"), ps["property"]) for ps in APP_OWNED_PROPERTY_SETTERS
 	}
 	for ps in frappe.get_all(
 		"Property Setter",
@@ -125,7 +130,12 @@ def cleanup_obsolete_metadata():
 		if (ps.doc_type, ps.field_name, ps.property) not in expected_ps:
 			frappe.delete_doc("Property Setter", ps.name, ignore_permissions=True, force=True)
 
-	for obsolete_dt in ("Internal Service", "Internal Service Item", "Internal Service Type", "Internal Service Settings"):
+	for obsolete_dt in (
+		"Internal Service",
+		"Internal Service Item",
+		"Internal Service Type",
+		"Internal Service Settings",
+	):
 		if frappe.db.exists("DocType", obsolete_dt):
 			frappe.delete_doc("DocType", obsolete_dt, ignore_permissions=True, force=True)
 
@@ -293,10 +303,7 @@ def seed_cities():
 		country_cities = json.load(f)
 
 	valid_countries = set(frappe.get_all("Country", pluck="name"))
-	existing = {
-		(r.city_name, r.country)
-		for r in frappe.get_all("City", fields=["city_name", "country"])
-	}
+	existing = {(r.city_name, r.country) for r in frappe.get_all("City", fields=["city_name", "country"])}
 
 	for country, cities in country_cities.items():
 		if country not in valid_countries:
@@ -335,7 +342,9 @@ def ensure_overtime_request_permlevels():
 	):
 		if not frappe.db.exists("Role", role_name):
 			continue
-		if not frappe.db.exists("Custom DocPerm", {"parent": "Overtime Request", "role": role_name, "permlevel": 2}):
+		if not frappe.db.exists(
+			"Custom DocPerm", {"parent": "Overtime Request", "role": role_name, "permlevel": 2}
+		):
 			add_permission("Overtime Request", role_name, 2)
 		update_permission_property("Overtime Request", role_name, 2, "read", 1)
 		update_permission_property("Overtime Request", role_name, 2, "write", can_write)
@@ -374,3 +383,55 @@ def ensure_procurement_roles_and_permissions():
 		update_permission_property("Item", role_name, 0, "read", 1)
 		update_permission_property("Item", role_name, 0, "write", 1)
 		update_permission_property("Item", role_name, 0, "create", 1)
+
+
+def seed_hr_settings_allowed_countries():
+	"""Seed default GCC countries in HR Settings if none are configured yet."""
+	from jabeen.services.recruitment_manager import DEFAULT_GCC_COUNTRIES
+
+	if not frappe.db.exists("DocType", "HR Settings"):
+		return
+
+	hr_settings = frappe.get_doc("HR Settings")
+	if not hr_settings.meta.has_field("custom_allowed_applicant_countries"):
+		return
+
+	if not hr_settings.get("custom_allowed_applicant_countries"):
+		hr_settings.custom_enable_non_gcc_auto_reject = 1
+		for country in DEFAULT_GCC_COUNTRIES:
+			if frappe.db.exists("Country", country):
+				hr_settings.append("custom_allowed_applicant_countries", {"country": country})
+		hr_settings.save(ignore_permissions=True)
+
+
+def configure_job_application_web_form():
+	"""Make resume_attachment mandatory and hide salary fields on the Job Application Web Form in DB."""
+	if not frappe.db.exists("Web Form", "job-application"):
+		return
+
+	fields = frappe.get_all(
+		"Web Form Field",
+		filters={"parent": "job-application", "parenttype": "Web Form"},
+		fields=["name", "fieldname", "fieldtype", "label", "reqd", "hidden"],
+		order_by="idx asc",
+	)
+	salary_section_active = False
+	changed = False
+
+	for field in fields:
+		if field.fieldname == "resume_attachment" and not field.reqd:
+			frappe.db.set_value("Web Form Field", field.name, "reqd", 1, update_modified=False)
+			changed = True
+
+		if field.fieldtype == "Section Break":
+			salary_section_active = field.label == "Expected Salary Range per month"
+			if salary_section_active and not field.hidden:
+				frappe.db.set_value("Web Form Field", field.name, "hidden", 1, update_modified=False)
+				changed = True
+		elif salary_section_active or field.fieldname in ("currency", "lower_range", "upper_range"):
+			if not field.hidden:
+				frappe.db.set_value("Web Form Field", field.name, "hidden", 1, update_modified=False)
+				changed = True
+
+	if changed:
+		frappe.clear_cache(doctype="Web Form")
