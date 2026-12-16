@@ -1,0 +1,63 @@
+{
+ "actions": [],
+ "allow_rename": 1,
+ "creation": "2026-12-15 16:25:00.000000",
+ "doctype": "DocType",
+ "editable_grid": 1,
+ "engine": "InnoDB",
+ "field_order": [
+  "employee_type",
+  "grade",
+  "minimum_salary",
+  "average_salary",
+  "maximum_salary"
+ ],
+ "fields": [
+  {
+   "fieldname": "employee_type",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Employee Type",
+   "options": "Employee Type",
+   "reqd": 1
+  },
+  {
+   "fieldname": "grade",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Grade",
+   "options": "Employee Grade",
+   "reqd": 1
+  },
+  {
+   "fieldname": "minimum_salary",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Minimum Salary"
+  },
+  {
+   "fieldname": "average_salary",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Average Salary"
+  },
+  {
+   "fieldname": "maximum_salary",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Maximum Salary"
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "istable": 1,
+ "links": [],
+ "modified": "2026-12-15 16:25:00.000000",
+ "modified_by": "Administrator",
+ "module": "Jabeen",
+ "name": "Grading Policy Salary Scale",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "ASC",
+ "states": []
+}

@@ -34,9 +34,11 @@ def after_install():
 	seed_cities()
 	ensure_overtime_request_permlevels()
 	ensure_procurement_roles_and_permissions()
+	ensure_ess_role()
 	ensure_service_desktop_icon_in_layouts()
 	seed_hr_settings_allowed_countries()
 	configure_job_application_web_form()
+	seed_employee_types_and_levels()
 
 
 def after_migrate():
@@ -49,9 +51,11 @@ def after_migrate():
 	seed_cities()
 	ensure_overtime_request_permlevels()
 	ensure_procurement_roles_and_permissions()
+	ensure_ess_role()
 	ensure_service_desktop_icon_in_layouts()
 	seed_hr_settings_allowed_countries()
 	configure_job_application_web_form()
+	seed_employee_types_and_levels()
 
 
 def migrate_legacy_service_types_and_settings():
@@ -239,35 +243,52 @@ def seed_default_service_types():
 			).insert(ignore_permissions=True)
 
 
+def ensure_ess_role():
+	"""Ensure the Employee Self Service role exists."""
+	if not frappe.db.exists("Role", "Employee Self Service"):
+		frappe.get_doc({"doctype": "Role", "role_name": "Employee Self Service", "desk_access": 1}).insert(
+			ignore_permissions=True
+		)
+
+
 def ensure_service_desktop_icon_in_layouts():
-	"""Ensure the Service Desktop Icon is included in existing users' saved Desktop Layouts."""
+	"""Ensure Service and ESS Desktop Icons are included in existing users' saved Desktop Layouts."""
 	import json
 
 	from frappe.desk.doctype.desktop_icon.desktop_icon import clear_every_users_desktop_icons
 
-	if not frappe.db.exists("Desktop Icon", "Service") or not frappe.db.exists("DocType", "Desktop Layout"):
+	if not frappe.db.exists("DocType", "Desktop Layout"):
 		return
 
-	icon_doc = frappe.get_doc("Desktop Icon", "Service")
-	icon_entry = {
-		"label": icon_doc.label,
-		"bg_color": icon_doc.bg_color,
-		"link": icon_doc.link,
-		"link_type": icon_doc.link_type,
-		"app": icon_doc.app,
-		"icon_type": icon_doc.icon_type,
-		"parent_icon": icon_doc.parent_icon,
-		"icon": icon_doc.icon,
-		"link_to": icon_doc.link_to,
-		"idx": icon_doc.idx,
-		"standard": icon_doc.standard,
-		"logo_url": icon_doc.logo_url,
-		"hidden": icon_doc.hidden,
-		"name": icon_doc.name,
-		"restrict_removal": icon_doc.restrict_removal,
-		"icon_image": icon_doc.icon_image,
-		"child_icons": [],
-	}
+	icon_entries = []
+	for icon_name in ("Service", "ESS"):
+		if not frappe.db.exists("Desktop Icon", icon_name):
+			continue
+		icon_doc = frappe.get_doc("Desktop Icon", icon_name)
+		icon_entries.append(
+			{
+				"label": icon_doc.label,
+				"bg_color": icon_doc.bg_color,
+				"link": icon_doc.link,
+				"link_type": icon_doc.link_type,
+				"app": icon_doc.app,
+				"icon_type": icon_doc.icon_type,
+				"parent_icon": icon_doc.parent_icon,
+				"icon": icon_doc.icon,
+				"link_to": icon_doc.link_to,
+				"idx": icon_doc.idx,
+				"standard": icon_doc.standard,
+				"logo_url": icon_doc.logo_url,
+				"hidden": icon_doc.hidden,
+				"name": icon_doc.name,
+				"restrict_removal": icon_doc.restrict_removal,
+				"icon_image": icon_doc.icon_image,
+				"child_icons": [],
+			}
+		)
+
+	if not icon_entries:
+		return
 
 	for layout_name in frappe.get_all("Desktop Layout", pluck="name"):
 		layout_doc = frappe.get_doc("Desktop Layout", layout_name)
@@ -279,8 +300,26 @@ def ensure_service_desktop_icon_in_layouts():
 			continue
 		if not isinstance(items, list):
 			continue
-		if not any(i.get("name") == "Service" or i.get("label") == "Service" for i in items):
-			items.append(icon_entry)
+		changed = False
+		for entry in icon_entries:
+			match_idx = next(
+				(
+					idx
+					for idx, i in enumerate(items)
+					if i.get("name") == entry["name"] or i.get("label") == entry["label"]
+				),
+				None,
+			)
+			if match_idx is None:
+				items.append(entry)
+				changed = True
+			elif any(
+				items[match_idx].get(k) != entry.get(k)
+				for k in ("link_type", "link_to", "icon", "label", "logo_url", "icon_image")
+			):
+				items[match_idx] = {**items[match_idx], **entry}
+				changed = True
+		if changed:
 			layout_doc.layout = json.dumps(items)
 			layout_doc.save(ignore_permissions=True)
 
@@ -435,3 +474,46 @@ def configure_job_application_web_form():
 
 	if changed:
 		frappe.clear_cache(doctype="Web Form")
+
+
+def seed_employee_types_and_levels():
+	"""Seed the 3 Employee Types and 5 Levels from the Position/Grading specification."""
+	if frappe.db.exists("DocType", "Employee Type"):
+		for name in (
+			"Saudi Employees",
+			"Eastern Province and Arab Employees",
+			"Foreign Employees",
+		):
+			if not frappe.db.exists("Employee Type", name):
+				frappe.get_doc({"doctype": "Employee Type", "employee_type_name": name}).insert(
+					ignore_permissions=True
+				)
+
+	if frappe.db.exists("DocType", "Level"):
+		levels = [
+			(1, "Chief Executive Officer", "الرئيس التنفيذي"),
+			(2, "General Managers / Consultants", "مدراء العموم / المستشارين"),
+			(3, "Department Directors", "مدراء الإدارات"),
+			(4, "Section Heads", "رؤساء الأقسام"),
+			(
+				5,
+				"Supervisors, Managers, Specialists & Coordinators",
+				"مشرف - مدير مشروع - مدير حساب - أخصائي أول - أخصائي - منسق",
+			),
+			(6, "Vice President", "نائب الرئيس"),
+			(
+				7,
+				"Diploma holders, technicians, custodians and messengers",
+				"حملة الدبلوم والفنيين والحراس والمراسلين",
+			),
+		]
+		for num, name_en, name_ar in levels:
+			if not frappe.db.exists("Level", name_en):
+				frappe.get_doc(
+					{
+						"doctype": "Level",
+						"level_number": num,
+						"level_name": name_en,
+						"level_name_ar": name_ar,
+					}
+				).insert(ignore_permissions=True)

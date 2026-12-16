@@ -1,0 +1,353 @@
+.ess-page {
+	max-width: 1180px;
+	margin: 0 auto;
+	padding: 14px 12px 44px;
+}
+
+.ess-hero-card {
+	background: var(--card-bg, #ffffff);
+	border: 1px solid var(--border-color, #e5e7eb);
+	border-radius: var(--border-radius-lg, 12px);
+	padding: 16px 20px;
+	margin-bottom: 18px;
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: space-between;
+	align-items: center;
+	gap: 14px;
+}
+
+.ess-hero-left {
+	min-width: 220px;
+	flex: 1;
+}
+
+.ess-greeting {
+	font-size: 1.2rem;
+	font-weight: 700;
+	color: var(--heading-color, #111827);
+	margin: 0 0 3px;
+}
+
+.ess-submeta {
+	font-size: 0.85rem;
+	color: var(--text-muted, #6b7280);
+}
+
+.ess-hero-right {
+	display: flex;
+	align-items: center;
+	gap: 16px;
+}
+
+.ess-clock-box {
+	text-align: right;
+}
+
+.ess-live-clock {
+	font-size: 1.25rem;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+	color: var(--heading-color, #111827);
+	line-height: 1.15;
+}
+
+.ess-live-date {
+	font-size: 0.8rem;
+	color: var(--text-muted, #6b7280);
+}
+
+.ess-checkin-btn {
+	min-height: 42px;
+	padding: 0 18px;
+	font-size: 0.92rem;
+	font-weight: 600;
+	border-radius: 8px;
+	display: inline-flex !important;
+	align-items: center !important;
+	justify-content: center !important;
+	gap: 8px;
+	white-space: nowrap;
+}
+
+.ess-checkin-btn svg {
+	flex-shrink: 0;
+	margin: 0 !important;
+	stroke: currentColor;
+}
+
+.ess-section-header {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	margin: 16px 2px 10px;
+}
+
+.ess-section-title {
+	font-size: 0.92rem;
+	font-weight: 600;
+	color: var(--heading-color, #111827);
+	margin: 0;
+}
+
+.ess-cards-grid {
+	display: grid;
+	grid-template-columns: repeat(4, minmax(0, 1fr));
+	gap: 12px;
+}
+
+.ess-module-card {
+	background: var(--card-bg, #ffffff);
+	border: 1px solid var(--border-color, #e5e7eb);
+	border-radius: var(--border-radius-md, 10px);
+	padding: 13px 14px;
+	display: flex;
+	flex-direction: column;
+	justify-content: space-between;
+	gap: 12px;
+	transition:
+		border-color 0.15s ease,
+		box-shadow 0.15s ease;
+}
+
+.ess-module-card:hover {
+	border-color: var(--gray-400, #cbd5e1);
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.04);
+}
+
+.ess-module-card.sortable-ghost {
+	opacity: 0.45;
+}
+
+.ess-card-head {
+	display: flex;
+	align-items: flex-start;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.ess-card-title-wrap {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+	cursor: pointer;
+}
+
+.ess-card-icon {
+	width: 34px;
+	height: 34px;
+	border-radius: 8px;
+	background: var(--bg-light-gray, #f3f4f6);
+	color: var(--text-color, #374151);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+}
+
+.ess-card-icon svg {
+	stroke: currentColor;
+}
+
+.ess-icon-employee_checkin {
+	background: #ecfdf5;
+	color: #059669;
+}
+
+.ess-icon-employee {
+	background: #eef2ff;
+	color: #4f46e5;
+}
+
+.ess-icon-leave_application {
+	background: #eff6ff;
+	color: #2563eb;
+}
+
+.ess-icon-attendance_request {
+	background: #fffbeb;
+	color: #d97706;
+}
+
+.ess-icon-overtime_request {
+	background: #f5f3ff;
+	color: #7c3aed;
+}
+
+.ess-icon-business_trip {
+	background: #ecfeff;
+	color: #0891b2;
+}
+
+.ess-icon-employee_advance {
+	background: #fff1f2;
+	color: #e11d48;
+}
+
+.ess-card-title {
+	font-size: 0.92rem;
+	font-weight: 600;
+	color: var(--heading-color, #111827);
+	line-height: 1.25;
+}
+
+.ess-card-desc {
+	font-size: 0.78rem;
+	color: var(--text-muted, #6b7280);
+	margin-top: 2px;
+}
+
+.ess-drag-handle {
+	cursor: grab;
+	touch-action: none;
+	padding: 4px 6px;
+	border-radius: 6px;
+	color: var(--text-muted, #9ca3af);
+	font-size: 0.85rem;
+	line-height: 1;
+	user-select: none;
+}
+
+.ess-card-actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding-top: 8px;
+	border-top: 1px solid var(--border-color, #f1f5f9);
+}
+
+.ess-card-actions .btn {
+	min-height: 30px;
+	font-size: 0.78rem;
+	border-radius: 6px;
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.ess-details-grid {
+	display: grid;
+	grid-template-columns: 1fr 1.4fr;
+	gap: 14px;
+	margin-top: 18px;
+}
+
+.ess-panel {
+	background: var(--card-bg, #ffffff);
+	border: 1px solid var(--border-color, #e5e7eb);
+	border-radius: var(--border-radius-md, 10px);
+	overflow: hidden;
+}
+
+.ess-panel-head {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	padding: 11px 14px;
+	border-bottom: 1px solid var(--border-color, #e5e7eb);
+}
+
+.ess-panel-title {
+	font-size: 0.9rem;
+	font-weight: 600;
+	color: var(--heading-color, #111827);
+	margin: 0;
+}
+
+.ess-segmented {
+	display: inline-flex;
+	background: var(--bg-light-gray, #f3f4f6);
+	padding: 2px;
+	border-radius: 8px;
+	gap: 2px;
+}
+
+.ess-seg-btn {
+	border: none;
+	background: transparent;
+	padding: 4px 10px;
+	font-size: 0.78rem;
+	font-weight: 600;
+	border-radius: 6px;
+	color: var(--text-muted, #6b7280);
+	cursor: pointer;
+}
+
+.ess-seg-btn.active {
+	background: var(--card-bg, #ffffff);
+	color: var(--heading-color, #111827);
+	box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
+}
+
+.ess-feed-row {
+	display: flex;
+	justify-content: space-between;
+	align-items: center;
+	gap: 10px;
+	padding: 10px 14px;
+	border-bottom: 1px solid var(--border-color, #f1f5f9);
+	cursor: pointer;
+}
+
+.ess-feed-row:last-child {
+	border-bottom: none;
+}
+
+.ess-feed-row:hover {
+	background: var(--bg-light-gray, #f9fafb);
+}
+
+.ess-empty {
+	padding: 24px 14px;
+	text-align: center;
+	font-size: 0.85rem;
+	color: var(--text-muted, #6b7280);
+}
+
+@media (max-width: 991px) {
+	.ess-cards-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+	}
+	.ess-details-grid {
+		grid-template-columns: 1fr;
+	}
+}
+
+@media (max-width: 640px) {
+	.ess-page {
+		padding: 10px 10px 36px;
+	}
+	.ess-hero-card {
+		padding: 14px;
+	}
+	.ess-hero-right {
+		width: 100%;
+		flex-direction: column;
+		align-items: stretch;
+		gap: 10px;
+	}
+	.ess-clock-box {
+		text-align: left;
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+	}
+	.ess-checkin-btn {
+		display: flex !important;
+		width: 100%;
+		min-height: 46px;
+	}
+	.ess-cards-grid {
+		grid-template-columns: repeat(2, minmax(0, 1fr));
+		gap: 10px;
+	}
+	.ess-module-card {
+		padding: 11px;
+	}
+	.ess-card-icon {
+		width: 30px;
+		height: 30px;
+	}
+}

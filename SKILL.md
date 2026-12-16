@@ -23,7 +23,7 @@ The goal is to enhance ERPNext itself: its DocTypes, forms, list views, reports,
 - Do not modify Frappe or ERPNext core files. Extend them through supported app extension points.
 - Do not rebuild standard ERPNext features in custom code when configuration or an existing standard feature can satisfy the requirement.
 - Keep business rules on the server. Frontend code is for interaction and presentation, not authorization or authoritative calculations.
-- **Workflows and Notifications**: Always create `Workflow` and `Notification` records directly in the local site database so the user can copy-paste them to the live site — never add backend code (such as `install.py` seeding/deletion functions or fixtures) for Workflows or Notifications.
+- **Workflows and Notifications**: Always create `Workflow` and `Notification` records directly in the local site database so the user can copy-paste them to the live site — never add backend code (such as `install.py` seeding deletion functions or fixtures) for Workflows or Notifications.
 - Never claim that code is installed, tested, secure, or production-ready unless the corresponding checks were actually performed.
 
 The user is the developer working in the app repository. Do not ask them to choose between a custom app and a separate frontend unless the requirement genuinely cannot be delivered within Desk (for example, a public consumer application with a distinct user experience).

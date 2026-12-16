@@ -138,3 +138,63 @@ class TestRecruitmentManager(UnitTestCase):
 			custom_police_verification="/files/pol.pdf",
 		)
 		recruitment_manager.validate_job_offer_prerequisites(ok_doc)
+
+	def test_interview_type_weightage_validation(self):
+		bad_it = SimpleNamespace(
+			expected_skill_set=[
+				SimpleNamespace(skill="Communication", custom_weightage=60),
+				SimpleNamespace(skill="Leadership", custom_weightage=30),
+			]
+		)
+		with self.assertRaises(frappe.ValidationError):
+			recruitment_manager.validate_interview_type(bad_it)
+
+		good_it = SimpleNamespace(
+			expected_skill_set=[
+				SimpleNamespace(skill="Communication", custom_weightage=60),
+				SimpleNamespace(skill="Leadership", custom_weightage=40),
+			]
+		)
+		recruitment_manager.validate_interview_type(good_it)
+
+	def test_interview_feedback_scoring_weightage_and_rules(self):
+		# Missing department when Recommend to Other Dept
+		bad_dept = SimpleNamespace(
+			result="Recommend to Other Dept",
+			custom_recommended_department="",
+			docstatus=0,
+			feedback="",
+			interview_type=None,
+			skill_assessment=[],
+		)
+		with self.assertRaises(frappe.ValidationError):
+			recruitment_manager.validate_interview_feedback(bad_dept)
+
+		# Missing feedback on submit
+		bad_submit = SimpleNamespace(
+			result="Cleared",
+			docstatus=1,
+			feedback="   ",
+			interview_type=None,
+			skill_assessment=[],
+		)
+		with self.assertRaises(frappe.ValidationError):
+			recruitment_manager.validate_interview_feedback(bad_submit)
+
+		# 0-10 score sync + weighted average: (8/10 * 70 + 6/10 * 30) / 100 = 0.74
+		fb = SimpleNamespace(
+			result="Recommend to Other Dept",
+			custom_recommended_department="Finance",
+			docstatus=1,
+			feedback="Strong candidate for Finance.",
+			interview_type=None,
+			average_rating=0,
+			skill_assessment=[
+				SimpleNamespace(skill="Communication", custom_weightage=70, custom_score=8, rating=0),
+				SimpleNamespace(skill="Leadership", custom_weightage=30, custom_score=None, rating=0.6),
+			],
+		)
+		recruitment_manager.validate_interview_feedback(fb)
+		self.assertAlmostEqual(fb.skill_assessment[0].rating, 0.8)
+		self.assertAlmostEqual(fb.skill_assessment[1].custom_score, 6.0)
+		self.assertAlmostEqual(fb.average_rating, 0.74)

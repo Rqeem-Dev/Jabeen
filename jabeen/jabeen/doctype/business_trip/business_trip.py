@@ -20,12 +20,19 @@ def resolve_travel_type(company: str | None, to_country: str | None) -> str:
 
 
 def _find_allowance_policy(payroll_settings, designation: str | None) -> dict | None:
-	"""Return matching Allowance Policy row by designation, falling back to the default row."""
+	"""Return matching Allowance Policy row by designation, then by Level, falling back to default."""
 	rows = payroll_settings.get("business_trip_allowance_policies") or []
 	if designation:
 		for row in rows:
 			if row.designation == designation:
 				return row
+
+		level = frappe.get_cached_value("Designation", designation, "custom_level")
+		if level:
+			for row in rows:
+				if not row.designation and getattr(row, "level", None) == level:
+					return row
+
 	for row in rows:
 		if row.is_default:
 			return row
@@ -139,9 +146,7 @@ class BusinessTrip(Document):
 		if not self.employee:
 			return
 		reports_to = frappe.db.get_value("Employee", self.employee, "reports_to")
-		self.direct_manager = (
-			frappe.db.get_value("Employee", reports_to, "user_id") if reports_to else None
-		)
+		self.direct_manager = frappe.db.get_value("Employee", reports_to, "user_id") if reports_to else None
 		populate_section_manager(self)
 
 	def _apply_policy_defaults(self):
@@ -246,7 +251,11 @@ class BusinessTrip(Document):
 
 	def _create_additional_salary(self):
 		mappings = self._get_component_mappings()
-		payroll_date = getdate(self.posting_date) if self.posting_date else get_last_day(getdate(self.end_date or today()))
+		payroll_date = (
+			getdate(self.posting_date)
+			if self.posting_date
+			else get_last_day(getdate(self.end_date or today()))
+		)
 		first_add_sal = None
 
 		for category, amt, _sign in self._get_component_amounts():
@@ -254,9 +263,9 @@ class BusinessTrip(Document):
 			salary_component = mapping.salary_component if mapping else None
 			if not salary_component:
 				frappe.throw(
-					_("Please configure Salary Component for {0} in Payroll Settings → Business Trip Policy.").format(
-						category
-					)
+					_(
+						"Please configure Salary Component for {0} in Payroll Settings → Business Trip Policy."
+					).format(category)
 				)
 
 			add_sal = frappe.get_doc(
@@ -284,9 +293,9 @@ class BusinessTrip(Document):
 	def _create_expense_claim(self):
 		mappings = self._get_component_mappings()
 		payable_account = frappe.get_cached_value("Company", self.company, "default_payable_account")
-		cost_center = frappe.get_cached_value("Employee", self.employee, "payroll_cost_center") or frappe.get_cached_value(
-			"Company", self.company, "cost_center"
-		)
+		cost_center = frappe.get_cached_value(
+			"Employee", self.employee, "payroll_cost_center"
+		) or frappe.get_cached_value("Company", self.company, "cost_center")
 		deduction_remaining = flt(self.other_deduction, 2)
 		expense_rows = []
 

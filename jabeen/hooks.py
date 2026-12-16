@@ -18,10 +18,20 @@ doctype_js = {
 	"Overtime Request": "public/js/overtime_request.js",
 	"Payroll Entry": "public/js/payroll_entry.js",
 	"Job Offer": "public/js/job_offer.js",
+	"Designation": "public/js/designation.js",
+	"Employee": "public/js/employee.js",
+	"Salary Structure Assignment": "public/js/salary_structure_assignment.js",
+	"Interview Type": "public/js/interview_type.js",
+	"Interview Feedback": "public/js/interview_feedback.js",
+	"Interview": "public/js/interview.js",
 }
 
 doctype_list_js = {
 	"Material Request": "public/js/material_request_list.js",
+}
+
+doctype_tree_js = {
+	"Employee Grade": "public/js/employee_grade_tree.js",
 }
 
 # Installation & Uninstallation
@@ -91,8 +101,29 @@ doc_events = {
 		"validate": "jabeen.services.recruitment_manager.validate_job_applicant",
 	},
 	"Job Offer": {
-		"validate": "jabeen.services.recruitment_manager.validate_job_offer_prerequisites",
+		"validate": [
+			"jabeen.services.recruitment_manager.validate_job_offer_prerequisites",
+			"jabeen.services.position_grading_policy.validate_grade_against_designation",
+		],
 		"on_update_after_submit": "jabeen.services.recruitment_manager.validate_job_offer_prerequisites",
+	},
+	"Employee": {
+		"validate": "jabeen.services.position_grading_policy.validate_grade_against_designation",
+	},
+	"Designation": {
+		"validate": "jabeen.services.position_grading_policy.validate_designation_category",
+	},
+	"Salary Structure Assignment": {
+		"validate": "jabeen.services.position_grading_policy.validate_grade_against_designation",
+	},
+	"Interview Type": {
+		"validate": "jabeen.services.recruitment_manager.validate_interview_type",
+	},
+	"Interview Feedback": {
+		"validate": "jabeen.services.recruitment_manager.validate_interview_feedback",
+	},
+	"Notification Log": {
+		"after_insert": "jabeen.api.ess.send_ess_push_notification",
 	},
 }
 
