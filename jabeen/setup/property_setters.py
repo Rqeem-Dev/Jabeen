@@ -232,4 +232,12 @@ APP_OWNED_PROPERTY_SETTERS: list[dict] = [
 		"property_type": "Data",
 		"module": "Jabeen",
 	},
+	{
+		"doc_type": "Supplier Quotation",
+		"doctype_or_field": "DocType",
+		"property": "track_changes",
+		"value": "1",
+		"property_type": "Check",
+		"module": "Jabeen",
+	},
 ]

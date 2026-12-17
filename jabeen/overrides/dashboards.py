@@ -40,7 +40,13 @@ def extend_task_dashboard(data):
 	transactions.append(
 		{
 			"label": _("Internal Service"),
-			"items": ["Service Request", "Material Request", "Purchase Order", "Purchase Receipt", "Purchase Invoice"],
+			"items": [
+				"Service Request",
+				"Material Request",
+				"Purchase Order",
+				"Purchase Receipt",
+				"Purchase Invoice",
+			],
 		}
 	)
 	data["transactions"] = transactions
@@ -73,5 +79,17 @@ def _add_service_request_links_to_purchasing_doc(data, include_material_request:
 
 	transactions = list(data.get("transactions") or [])
 	transactions.append({"label": _("Internal Service"), "items": items})
+	data["transactions"] = transactions
+	return data
+
+
+def extend_supplier_quotation_dashboard(data):
+	transactions = list(data.get("transactions") or [])
+	transactions.append(
+		{
+			"label": _("Technical Evaluation"),
+			"items": ["Technical Evaluation"],
+		}
+	)
 	data["transactions"] = transactions
 	return data

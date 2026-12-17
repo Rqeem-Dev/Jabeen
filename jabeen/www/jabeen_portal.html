@@ -1,0 +1,45 @@
+{% extends "templates/web.html" %}
+{% block footer %}{% endblock %}
+
+{% block style %}
+{% if not doctype and is_supplier_portal %}
+<link rel="stylesheet" href="/supplier_portal.css">
+{% endif %}
+{% endblock %}
+
+{% block header %}
+	{% if doctype %}
+		<h3 class="my-account-header">
+			{{ title or (_("{0} List").format(_(doctype))) }}
+		</h3>
+	{% endif %}
+{% endblock %}
+
+{% block page_content %}
+{% if not doctype %}
+	{% if is_supplier_portal %}
+		<div id="supplier-portal-app" class="sp-page">
+			<div class="sp-loading text-muted">{{ _("Loading Supplier Portal...") }}</div>
+		</div>
+	{% else %}
+		<div>{{ _("Welcome to the Portal") }}</div>
+	{% endif %}
+{% else %}
+	{% if introduction %}
+		<p>{{ introduction }}</p>
+	{% endif %}
+
+	{% include list_template %}
+
+	{% if list_footer %}
+		{{ list_footer }}
+	{% endif %}
+{% endif %}
+{% endblock %}
+
+{% block script %}
+{% if not doctype and is_supplier_portal %}
+{{ include_script("controls.bundle.js") }}
+<script src="/supplier_portal.js"></script>
+{% endif %}
+{% endblock %}

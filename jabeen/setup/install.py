@@ -39,6 +39,7 @@ def after_install():
 	seed_hr_settings_allowed_countries()
 	configure_job_application_web_form()
 	seed_employee_types_and_levels()
+	ensure_supplier_quotation_field_order()
 
 
 def after_migrate():
@@ -56,6 +57,7 @@ def after_migrate():
 	seed_hr_settings_allowed_countries()
 	configure_job_application_web_form()
 	seed_employee_types_and_levels()
+	ensure_supplier_quotation_field_order()
 
 
 def migrate_legacy_service_types_and_settings():
@@ -126,6 +128,7 @@ def cleanup_obsolete_metadata():
 	expected_ps = {
 		(ps["doc_type"], ps.get("field_name"), ps["property"]) for ps in APP_OWNED_PROPERTY_SETTERS
 	}
+	expected_ps.add(("Supplier Quotation", None, "field_order"))
 	for ps in frappe.get_all(
 		"Property Setter",
 		filters={"module": APP_MODULE},
@@ -517,3 +520,52 @@ def seed_employee_types_and_levels():
 						"level_name_ar": name_ar,
 					}
 				).insert(ignore_permissions=True)
+
+
+def ensure_supplier_quotation_field_order():
+	"""Keep Supplier Quotation evaluation/commercial fields inside More Info before Connections."""
+	import json
+
+	if not frappe.db.exists("DocType", "Supplier Quotation"):
+		return
+
+	eval_fields = [
+		"custom_evaluation_section",
+		"custom_technical_evaluation",
+		"custom_supplier_priority",
+		"custom_evaluation_col_break",
+		"custom_commercial_group",
+		"custom_commercial_evaluators",
+	]
+	meta = frappe.get_meta("Supplier Quotation")
+	base_order = [f.fieldname for f in meta.fields if f.fieldname not in eval_fields]
+	existing_eval = [f for f in eval_fields if meta.has_field(f)]
+	if not existing_eval:
+		return
+
+	if "connections_tab" in base_order:
+		pos = base_order.index("connections_tab")
+		new_order = base_order[:pos] + existing_eval + base_order[pos:]
+	else:
+		new_order = base_order + existing_eval
+
+	ps_name = frappe.db.get_value(
+		"Property Setter", {"doc_type": "Supplier Quotation", "property": "field_order"}
+	)
+	serialized = json.dumps(new_order)
+	if ps_name:
+		if frappe.db.get_value("Property Setter", ps_name, "value") != serialized:
+			frappe.db.set_value("Property Setter", ps_name, "value", serialized)
+	else:
+		frappe.get_doc(
+			{
+				"doctype": "Property Setter",
+				"doctype_or_field": "DocType",
+				"doc_type": "Supplier Quotation",
+				"property": "field_order",
+				"property_type": "Data",
+				"value": serialized,
+				"module": APP_MODULE,
+			}
+		).insert(ignore_permissions=True)
+	frappe.clear_cache(doctype="Supplier Quotation")

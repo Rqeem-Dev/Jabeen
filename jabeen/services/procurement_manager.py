@@ -38,15 +38,15 @@ def set_material_request_defaults(doc, method=None):
 					continue
 				if req_type == "Service" and (meta.is_stock_item or meta.is_fixed_asset):
 					frappe.throw(
-						_("Row #{0}: Item {1} is a Stock/Fixed Asset item and cannot be used for Service requests.").format(
-							row.idx, row.item_code
-						)
+						_(
+							"Row #{0}: Item {1} is a Stock/Fixed Asset item and cannot be used for Service requests."
+						).format(row.idx, row.item_code)
 					)
 				if req_type == "Material" and not (meta.is_stock_item or meta.is_fixed_asset):
 					frappe.throw(
-						_("Row #{0}: Item {1} is a Service item and cannot be used for Material requests.").format(
-							row.idx, row.item_code
-						)
+						_(
+							"Row #{0}: Item {1} is a Service item and cannot be used for Material requests."
+						).format(row.idx, row.item_code)
 					)
 
 
@@ -57,9 +57,7 @@ def validate_buyer_on_procurement_doc(doc, method=None):
 		return
 
 	mr_names = {
-		row.get("material_request")
-		for row in (doc.get("items") or [])
-		if row.get("material_request")
+		row.get("material_request") for row in (doc.get("items") or []) if row.get("material_request")
 	}
 	if not mr_names:
 		return
@@ -87,7 +85,10 @@ def assign_buyer_to_material_request(name: str, buyer: str):
 
 	user = frappe.session.user
 	if not user or (user != "Administrator" and not (set(frappe.get_roles(user)) & BUYER_OVERRIDE_ROLES)):
-		frappe.throw(_("Only Section Head, Purchase Manager, or System Manager can assign a Buyer."), frappe.PermissionError)
+		frappe.throw(
+			_("Only Section Head, Purchase Manager, or System Manager can assign a Buyer."),
+			frappe.PermissionError,
+		)
 
 	if not buyer or not frappe.db.exists("User", {"name": buyer, "enabled": 1}):
 		frappe.throw(_("Please select a valid enabled Buyer."))
@@ -217,3 +218,319 @@ def enforce_item_disabled_until_approved(doc, method=None):
 		return
 	if doc.get("workflow_state") != "Approved":
 		doc.disabled = 1
+
+
+PROCUREMENT_FULL_ACCESS_ROLES = {"System Manager", "Purchase Manager"}
+
+
+def get_group_member_users(group_name: str | None) -> set[str]:
+	"""Return all User IDs belonging to a Frappe User Group."""
+	if not group_name:
+		return set()
+	return set(
+		frappe.get_all(
+			"User Group Member",
+			filters={"parent": group_name, "parenttype": "User Group"},
+			pluck="user",
+		)
+	)
+
+
+def get_assigned_users_for_evaluation(group_name: str | None, user_rows: list | None) -> set[str]:
+	"""Return combined set of individually assigned users and User Group members."""
+	users = {row.get("user") for row in (user_rows or []) if row.get("user")}
+	users |= get_group_member_users(group_name)
+	return users
+
+
+def _parse_user_list(raw_users) -> list[str]:
+	if not raw_users:
+		return []
+	if isinstance(raw_users, str):
+		parsed = frappe.parse_json(raw_users)
+		raw_users = (
+			parsed if isinstance(parsed, list) else [u.strip() for u in raw_users.split(",") if u.strip()]
+		)
+	return [u for u in dict.fromkeys(raw_users) if u]
+
+
+@frappe.whitelist()
+def submit_for_technical_evaluation(
+	supplier_quotation: str,
+	technical_proposal: str,
+	evaluator_group: str | None = None,
+	assigned_evaluators: str | list | None = None,
+	technical_notes: str | None = None,
+) -> dict:
+	"""Attach Technical Proposal on Supplier Quotation and create/update Technical Evaluation."""
+	sq = frappe.get_doc("Supplier Quotation", supplier_quotation)
+	if not sq.has_permission("write"):
+		frappe.throw(
+			_("Not permitted to update Supplier Quotation {0}.").format(sq.name), frappe.PermissionError
+		)
+
+	if not technical_proposal:
+		frappe.throw(_("Please attach the Technical Proposal before sending for Technical Evaluation."))
+
+	users = _parse_user_list(assigned_evaluators)
+	if not evaluator_group and not users:
+		frappe.throw(_("Please assign a Technical Evaluator Group or at least one Technical Evaluator."))
+
+	rfq = next(
+		(row.get("request_for_quotation") for row in (sq.items or []) if row.get("request_for_quotation")),
+		None,
+	)
+
+	if sq.get("custom_technical_evaluation") and frappe.db.exists(
+		"Technical Evaluation", sq.custom_technical_evaluation
+	):
+		te = frappe.get_doc("Technical Evaluation", sq.custom_technical_evaluation)
+	else:
+		te = frappe.new_doc("Technical Evaluation")
+		te.supplier_quotation = sq.name
+		te.buyer = sq.owner
+
+	te.request_for_quotation = rfq
+	te.company = sq.company
+	te.technical_proposal = technical_proposal
+	te.technical_notes = technical_notes or ""
+	te.evaluator_group = evaluator_group or None
+	te.set("assigned_evaluators", [{"user": u} for u in users])
+	te.assigned_on = frappe.utils.now_datetime()
+	te.workflow_state = "Awaiting Evaluation"
+	te.save(ignore_permissions=True)
+
+	sq.custom_technical_evaluation = te.name
+	sq.save(ignore_permissions=True)
+
+	return {"technical_evaluation": te.name, "modified": str(sq.modified)}
+
+
+@frappe.whitelist()
+def set_commercial_assignment(
+	supplier_quotation: str,
+	commercial_group: str | None = None,
+	commercial_evaluators: str | list | None = None,
+) -> dict:
+	"""Assign Commercial Committee / Evaluators on Supplier Quotation before commercial review."""
+	sq = frappe.get_doc("Supplier Quotation", supplier_quotation)
+	if not sq.has_permission("write"):
+		frappe.throw(
+			_("Not permitted to update Supplier Quotation {0}.").format(sq.name), frappe.PermissionError
+		)
+
+	users = _parse_user_list(commercial_evaluators)
+	if not commercial_group and not users:
+		frappe.throw(_("Please select a Commercial Committee / Group or at least one Commercial Evaluator."))
+
+	sq.custom_commercial_group = commercial_group or None
+	sq.set("custom_commercial_evaluators", [{"user": u} for u in users])
+	sq.save(ignore_permissions=True)
+
+	return {"supplier_quotation": sq.name, "modified": str(sq.modified)}
+
+
+def validate_technical_evaluation(doc, method=None):
+	"""Enforce assignee presence, working sheet, justification, and evaluator authorization."""
+	if (doc.get("evaluator_group") or doc.get("assigned_evaluators")) and not doc.get("assigned_on"):
+		doc.assigned_on = frappe.utils.now_datetime()
+
+	state = doc.get("workflow_state") or ""
+	if state == "Awaiting Evaluation":
+		if not get_assigned_users_for_evaluation(doc.get("evaluator_group"), doc.get("assigned_evaluators")):
+			frappe.throw(_("Please assign a Technical Evaluator Group or at least one Technical Evaluator."))
+
+	if state in ("Approved", "Rejected") or doc.docstatus == 1:
+		if not doc.get("working_sheet"):
+			frappe.throw(
+				_("Working Sheet attachment is mandatory for Technical Evaluation {0}.").format(
+					state or "submission"
+				)
+			)
+		if not (doc.get("justification") or "").strip():
+			frappe.throw(
+				_("Justification is mandatory for Technical Evaluation {0}.").format(state or "submission")
+			)
+
+		user = frappe.session.user
+		if (
+			user
+			and user != "Administrator"
+			and not (set(frappe.get_roles(user)) & PROCUREMENT_FULL_ACCESS_ROLES)
+		):
+			assigned = get_assigned_users_for_evaluation(
+				doc.get("evaluator_group"), doc.get("assigned_evaluators")
+			)
+			if user not in assigned:
+				frappe.throw(
+					_(
+						"Only assigned Technical Evaluators or Purchase Manager can approve or reject Technical Evaluation."
+					),
+					frappe.PermissionError,
+				)
+
+
+def link_technical_evaluation_to_supplier_quotation(doc, method=None):
+	"""Ensure Supplier Quotation points to the latest active/amended Technical Evaluation."""
+	if doc.docstatus == 2 or not doc.get("supplier_quotation"):
+		return
+	if not frappe.db.exists("Supplier Quotation", doc.supplier_quotation):
+		return
+	sq_vals = frappe.db.get_value(
+		"Supplier Quotation",
+		doc.supplier_quotation,
+		["custom_technical_evaluation", "workflow_state", "docstatus"],
+		as_dict=True,
+	)
+	if not sq_vals:
+		return
+	if sq_vals.custom_technical_evaluation != doc.name:
+		frappe.db.set_value(
+			"Supplier Quotation", doc.supplier_quotation, "custom_technical_evaluation", doc.name, update_modified=False
+		)
+	if (
+		doc.get("amended_from")
+		and doc.get("workflow_state") == "Awaiting Evaluation"
+		and sq_vals.docstatus == 0
+		and sq_vals.workflow_state in ("Draft", "Rejected")
+	):
+		frappe.db.set_value(
+			"Supplier Quotation", doc.supplier_quotation, "workflow_state", "Awaiting Technical Evaluation"
+		)
+
+
+def on_cancel_technical_evaluation(doc, method=None):
+	"""Mark cancelled Technical Evaluation as Cancelled and reset linked Supplier Quotation."""
+	doc.db_set("workflow_state", "Cancelled")
+	if not doc.get("supplier_quotation") or not frappe.db.exists("Supplier Quotation", doc.supplier_quotation):
+		return
+	sq_vals = frappe.db.get_value(
+		"Supplier Quotation",
+		doc.supplier_quotation,
+		["custom_technical_evaluation", "workflow_state", "docstatus"],
+		as_dict=True,
+	)
+	if not sq_vals or sq_vals.docstatus != 0:
+		return
+	if sq_vals.custom_technical_evaluation == doc.name:
+		frappe.db.set_value(
+			"Supplier Quotation", doc.supplier_quotation, "custom_technical_evaluation", None, update_modified=False
+		)
+		if sq_vals.workflow_state in (
+			"Awaiting Technical Evaluation",
+			"Awaiting Commercial Assignment",
+			"Awaiting Commercial Committee",
+			"Rejected",
+		):
+			frappe.db.set_value("Supplier Quotation", doc.supplier_quotation, "workflow_state", "Draft")
+
+
+def sync_technical_evaluation_to_supplier_quotation(doc, method=None):
+	"""Sync Technical Evaluation outcome (Approved/Rejected) to linked Supplier Quotation."""
+	if getattr(frappe.flags, "in_te_sq_sync", False):
+		return
+	if not doc.get("supplier_quotation") or not frappe.db.exists(
+		"Supplier Quotation", doc.supplier_quotation
+	):
+		return
+
+	state = doc.get("workflow_state")
+	if state not in ("Approved", "Rejected"):
+		return
+
+	sq = frappe.get_doc("Supplier Quotation", doc.supplier_quotation)
+	if sq.docstatus != 0:
+		return
+
+	target_state = "Rejected" if state == "Rejected" else "Awaiting Commercial Assignment"
+	if state == "Approved" and sq.get("workflow_state") not in (
+		"Awaiting Technical Evaluation",
+		"Awaiting Technical Proposal",
+		"Draft",
+		None,
+		"",
+	):
+		return
+	if sq.get("workflow_state") == target_state:
+		return
+
+	frappe.flags.in_te_sq_sync = True
+	prev_user = frappe.session.user
+	try:
+		frappe.set_user("Administrator")
+		sq.workflow_state = target_state
+		sq.save(ignore_permissions=True)
+		comment = frappe.get_doc(
+			{
+				"doctype": "Comment",
+				"comment_type": "Workflow",
+				"reference_doctype": "Supplier Quotation",
+				"reference_name": sq.name,
+				"content": target_state,
+			}
+		)
+		comment.insert(ignore_permissions=True)
+		if prev_user:
+			frappe.db.set_value("Comment", comment.name, "owner", prev_user, update_modified=False)
+	finally:
+		frappe.set_user(prev_user)
+		frappe.flags.in_te_sq_sync = False
+
+
+def validate_supplier_quotation_evaluation(doc, method=None):
+	"""Enforce Technical Evaluation & Commercial Assignment gates on Supplier Quotation."""
+	state = doc.get("workflow_state") or ""
+	has_active_workflow = bool(
+		frappe.db.exists("Workflow", {"document_type": "Supplier Quotation", "is_active": 1})
+	)
+
+	if not state and not has_active_workflow:
+		return
+
+	if state == "Awaiting Technical Evaluation":
+		if not doc.get("custom_technical_evaluation"):
+			frappe.throw(
+				_("Technical Evaluation record is required before moving to Awaiting Technical Evaluation.")
+			)
+
+	if state in ("Awaiting Commercial Assignment", "Awaiting Commercial Committee", "Approved") or (
+		method == "before_submit" and has_active_workflow
+	):
+		te_name = doc.get("custom_technical_evaluation")
+		if not te_name or not frappe.db.exists("Technical Evaluation", te_name):
+			frappe.throw(
+				_(
+					"Supplier Quotation cannot be accepted or processed commercially before Technical Evaluation."
+				)
+			)
+		te_state = frappe.db.get_value("Technical Evaluation", te_name, "workflow_state")
+		if te_state != "Approved":
+			frappe.throw(
+				_(
+					"Supplier Quotation cannot proceed because Technical Evaluation {0} is in '{1}' state (must be Approved)."
+				).format(te_name, te_state or "Pending")
+			)
+
+	if state in ("Awaiting Commercial Committee", "Approved"):
+		assigned_commercial = get_assigned_users_for_evaluation(
+			doc.get("custom_commercial_group"), doc.get("custom_commercial_evaluators")
+		)
+		if not assigned_commercial:
+			frappe.throw(_("Please assign a Commercial Committee / Group or Commercial Evaluators first."))
+
+		if state == "Approved" or method == "before_submit":
+			if not doc.get("custom_supplier_priority"):
+				frappe.throw(_("Please select a Priority before approving this Supplier Quotation."))
+			user = frappe.session.user
+			if (
+				user
+				and user != "Administrator"
+				and not (set(frappe.get_roles(user)) & PROCUREMENT_FULL_ACCESS_ROLES)
+			):
+				if user not in assigned_commercial:
+					frappe.throw(
+						_(
+							"Only assigned Commercial Evaluators or Purchase Manager can approve this Supplier Quotation."
+						),
+						frappe.PermissionError,
+					)

@@ -1,0 +1,826 @@
+"""APIs for the modern Frappe UI Supplier Portal (/supplier-portal) and Supplier Portal Invitations."""
+
+import json
+
+import frappe
+from erpnext.controllers.website_list_for_contact import get_parents_for_user
+from frappe import _
+from frappe.utils import cint, flt, nowdate
+
+INVITE_ALLOWED_ROLES = {"System Manager", "Purchase Manager", "Buyer"}
+
+
+def _get_cr_fieldname() -> str | None:
+	"""Detect the existing CR No fieldname on Supplier (e.g. from zatca_integration / saudi_compliance)."""
+	meta = frappe.get_meta("Supplier")
+	for candidate in ("custom_cr_no", "cr_no", "custom_cr_number", "cr_number"):
+		if meta.has_field(candidate):
+			return candidate
+	for df in meta.fields:
+		if (df.label or "").strip().lower() in ("cr no", "cr number", "commercial registration"):
+			return df.fieldname
+	return None
+
+
+def _get_portal_supplier(user: str | None = None) -> str:
+	"""Resolve the Supplier linked to the logged-in Website User via standard ERPNext Portal/Contact or User Permission."""
+	user = user or frappe.session.user
+	if not user or user == "Guest":
+		frappe.throw(_("Please log in to access the Supplier Portal."), frappe.PermissionError)
+
+	suppliers = get_parents_for_user("Supplier", user)
+	if suppliers:
+		return suppliers[0]
+
+	permitted = frappe.get_all(
+		"User Permission",
+		filters={"user": user, "allow": "Supplier"},
+		pluck="for_value",
+		limit=1,
+	)
+	if permitted:
+		return permitted[0]
+
+	if user == "Administrator" or (set(frappe.get_roles(user)) & {"System Manager", "Purchase Manager"}):
+		preview_supplier = frappe.db.get_value("Supplier", {}, "name")
+		if preview_supplier:
+			return preview_supplier
+
+	frappe.throw(
+		_("Your account ({0}) is not linked to any Supplier. Please contact Procurement.").format(user),
+		frappe.PermissionError,
+	)
+
+
+def _get_primary_address(supplier: str) -> dict:
+	primary_addr = frappe.db.get_value("Supplier", supplier, "supplier_primary_address")
+	if not primary_addr:
+		linked = frappe.db.sql(
+			"""
+			SELECT dl.parent
+			FROM `tabDynamic Link` dl
+			INNER JOIN `tabAddress` addr ON addr.name = dl.parent
+			WHERE dl.parenttype = 'Address' AND dl.link_doctype = 'Supplier' AND dl.link_name = %s
+			ORDER BY addr.is_primary_address DESC, addr.creation ASC
+			LIMIT 1
+			""",
+			(supplier,),
+			pluck=True,
+		)
+		primary_addr = linked[0] if linked else None
+
+	if not primary_addr or not frappe.db.exists("Address", primary_addr):
+		return {}
+
+	return frappe.db.get_value(
+		"Address",
+		primary_addr,
+		["name", "address_line1", "address_line2", "city", "county", "state", "pincode", "country", "phone"],
+		as_dict=True,
+	) or {}
+
+
+def _get_default_bank_account(supplier: str) -> dict:
+	default_ba = frappe.db.get_value("Supplier", supplier, "default_bank_account")
+	if not default_ba:
+		default_ba = frappe.db.get_value(
+			"Bank Account",
+			{"party_type": "Supplier", "party": supplier},
+			"name",
+			order_by="is_default desc, creation asc",
+		)
+	if not default_ba or not frappe.db.exists("Bank Account", default_ba):
+		return {}
+
+	return frappe.db.get_value(
+		"Bank Account",
+		default_ba,
+		["name", "account_name", "bank", "bank_account_no", "iban", "branch_code"],
+		as_dict=True,
+	) or {}
+
+
+def _get_saudi_cities() -> list[str]:
+	try:
+		from zatca_integration.saudi_arabia_electronic_invoicing.saudi_national_address import city_options
+
+		return list(city_options() or [])
+	except Exception:
+		return []
+
+
+STEP_KEY_TO_NUM = {
+	"Company & Tax": 1,
+	"National Address": 2,
+	"Bank Account": 3,
+	"Onboarding Documents": 4,
+}
+
+
+def _get_supplier_template_steps(supplier_doc) -> list[int]:
+	"""Return ordered list of step numbers (1-4) configured on the Supplier's Onboarding Template."""
+	if not frappe.db.exists("DocType", "Supplier Onboarding Template"):
+		return [1, 2, 3, 4]
+	template_name = supplier_doc.get("custom_onboarding_template") or frappe.db.get_value(
+		"Supplier Onboarding Template", {"is_default": 1}, "name"
+	)
+	if not template_name or not frappe.db.exists("Supplier Onboarding Template", template_name):
+		return [1, 2, 3, 4]
+
+	rows = frappe.get_all(
+		"Supplier Onboarding Step",
+		filters={"parent": template_name, "parenttype": "Supplier Onboarding Template"},
+		fields=["step_name", "is_mandatory"],
+		order_by="idx asc",
+	)
+	steps = []
+	for row in rows:
+		num = STEP_KEY_TO_NUM.get(row.step_name)
+		if num and num not in steps:
+			steps.append(num)
+	return steps or [1, 2, 3, 4]
+
+
+def _compute_onboarding_progress(supplier_doc, cr_fieldname: str | None, address: dict, bank_account: dict) -> dict:
+	cr_val = supplier_doc.get(cr_fieldname) if cr_fieldname else None
+	template_steps = _get_supplier_template_steps(supplier_doc)
+	has_addr = bool(
+		address.get("address_line1")
+		and address.get("address_line2")
+		and address.get("city")
+		and (address.get("county") or address.get("city"))
+		and address.get("pincode")
+	)
+	all_items = [
+		{
+			"step": 1,
+			"label": _("VAT No (Tax ID)"),
+			"description": _("Enter 15-digit VAT / Tax ID"),
+			"done": bool((supplier_doc.get("tax_id") or "").strip()),
+		},
+		(
+			{
+				"step": 1,
+				"label": _("CR No"),
+				"description": _("Enter Commercial Registration Number"),
+				"done": bool((cr_val or "").strip()),
+			}
+			if cr_fieldname
+			else {
+				"step": 1,
+				"label": _("Country"),
+				"description": _("Select Company Country"),
+				"done": bool(supplier_doc.get("country")),
+			}
+		),
+		{
+			"step": 2,
+			"label": _("National Address"),
+			"description": _("Street Name, Building No, District, City Name & Postal Code"),
+			"done": has_addr,
+		},
+		{
+			"step": 3,
+			"label": _("Bank Account & IBAN"),
+			"description": _("Bank Name, Account Number & IBAN"),
+			"done": bool(
+				bank_account.get("bank")
+				and (bank_account.get("iban") or bank_account.get("bank_account_no"))
+			),
+		},
+	]
+	checklist = [item for item in all_items if item["step"] in template_steps]
+	completed = sum(1 for item in checklist if item["done"])
+	total = len(checklist)
+	pct = round((completed / total) * 100) if total else 0
+	status = "Completed" if completed == total else ("In Progress" if completed > 0 else "Pending")
+	return {
+		"percentage": pct,
+		"completed_steps": completed,
+		"total_steps": total,
+		"status": status,
+		"template_steps": template_steps,
+		"checklist": checklist,
+	}
+
+
+def _get_portal_enabled_sections(user: str | None = None) -> dict:
+	"""Read Portal Settings menu items enabled for the current user's roles."""
+	user = user or frappe.session.user
+	user_roles = set(frappe.get_roles(user))
+	settings = frappe.get_cached_doc("Portal Settings")
+
+	sections = {}
+	for row in list(settings.get("menu") or []) + list(settings.get("custom_menu") or []):
+		if not cint(row.get("enabled")):
+			continue
+		if row.get("role") and row.get("role") not in user_roles:
+			continue
+		ref_dt = row.get("reference_doctype")
+		if ref_dt:
+			sections[ref_dt] = {
+				"title": row.get("title") or ref_dt,
+				"route": row.get("route") or "",
+			}
+	return sections
+
+
+@frappe.whitelist()
+def get_supplier_portal_data() -> dict:
+	"""Return dashboard data for the logged-in Supplier portal user."""
+	supplier_name = _get_portal_supplier()
+	supplier_doc = frappe.get_doc("Supplier", supplier_name)
+	cr_fieldname = _get_cr_fieldname()
+	address = _get_primary_address(supplier_name)
+	bank_account = _get_default_bank_account(supplier_name)
+	onboarding = _compute_onboarding_progress(supplier_doc, cr_fieldname, address, bank_account)
+	enabled_sections = _get_portal_enabled_sections()
+
+	# Open RFQs invited to
+	rfq_names = frappe.db.sql(
+		"""
+		SELECT DISTINCT rfq.name
+		FROM `tabRequest for Quotation` rfq
+		INNER JOIN `tabRequest for Quotation Supplier` rfqs ON rfqs.parent = rfq.name
+		WHERE rfq.docstatus = 1 AND rfq.status != 'Cancelled' AND rfqs.supplier = %s
+		ORDER BY rfq.transaction_date DESC, rfq.creation DESC
+		LIMIT 50
+		""",
+		(supplier_name,),
+		pluck=True,
+	)
+
+	sq_by_rfq = {}
+	if rfq_names:
+		for row in frappe.db.sql(
+			"""
+			SELECT DISTINCT sqi.request_for_quotation, sq.name, sq.workflow_state, sq.status
+			FROM `tabSupplier Quotation Item` sqi
+			INNER JOIN `tabSupplier Quotation` sq ON sq.name = sqi.parent
+			WHERE sq.supplier = %s AND sq.docstatus < 2 AND sqi.request_for_quotation IN %s
+			""",
+			(supplier_name, tuple(rfq_names)),
+			as_dict=True,
+		):
+			sq_by_rfq[row.request_for_quotation] = row
+
+	open_rfqs = []
+	if rfq_names:
+		rfqs = frappe.get_all(
+			"Request for Quotation",
+			filters={"name": ["in", rfq_names]},
+			fields=["name", "company", "transaction_date", "status", "message_for_supplier"],
+			order_by="transaction_date desc",
+		)
+		for rfq in rfqs:
+			linked_sq = sq_by_rfq.get(rfq.name)
+			rfq["commercial_proposal"] = linked_sq.name if linked_sq else None
+			rfq["proposal_state"] = (linked_sq.workflow_state or linked_sq.status) if linked_sq else None
+			open_rfqs.append(rfq)
+
+	commercial_proposals = frappe.get_all(
+		"Supplier Quotation",
+		filters={"supplier": supplier_name, "docstatus": ["<", 2]},
+		fields=[
+			"name",
+			"company",
+			"transaction_date",
+			"valid_till",
+			"grand_total",
+			"currency",
+			"workflow_state",
+			"status",
+			"custom_supplier_priority",
+			"custom_technical_evaluation",
+		],
+		order_by="modified desc",
+		limit=50,
+	)
+
+	purchase_orders = frappe.get_all(
+		"Purchase Order",
+		filters={"supplier": supplier_name, "docstatus": 1},
+		fields=["name", "company", "transaction_date", "schedule_date", "grand_total", "currency", "status"],
+		order_by="transaction_date desc",
+		limit=50,
+	)
+
+	purchase_invoices = frappe.get_all(
+		"Purchase Invoice",
+		filters={"supplier": supplier_name, "docstatus": 1},
+		fields=["name", "company", "posting_date", "due_date", "grand_total", "outstanding_amount", "currency", "status"],
+		order_by="posting_date desc",
+		limit=50,
+	)
+
+	supplier_status = (
+		"Disabled"
+		if cint(supplier_doc.disabled)
+		else ("On Hold" if cint(supplier_doc.on_hold) else "Active")
+	)
+	pending_proposals = sum(
+		1
+		for p in commercial_proposals
+		if (p.get("workflow_state") or p.get("status") or "").lower().startswith("awaiting")
+	)
+	total_po_amount = sum(flt(o.get("grand_total")) for o in purchase_orders)
+	total_outstanding = sum(flt(inv.get("outstanding_amount")) for inv in purchase_invoices)
+	currency = (
+		(purchase_orders[0].get("currency") if purchase_orders else None)
+		or (commercial_proposals[0].get("currency") if commercial_proposals else None)
+		or supplier_doc.default_currency
+		or "SAR"
+	)
+
+	return {
+		"supplier": {
+			"name": supplier_doc.name,
+			"supplier_name": supplier_doc.supplier_name,
+			"supplier_group": supplier_doc.supplier_group,
+			"supplier_status": supplier_status,
+			"country": supplier_doc.country,
+			"website": supplier_doc.website,
+			"tax_id": supplier_doc.tax_id,
+			"cr_no": supplier_doc.get(cr_fieldname) if cr_fieldname else "",
+			"has_cr_field": bool(cr_fieldname),
+			"custom_onboarding_status": supplier_doc.get("custom_onboarding_status") or onboarding["status"],
+		},
+		"address": address,
+		"bank_account": bank_account,
+		"onboarding": onboarding,
+		"banks": frappe.get_all("Bank", pluck="name", order_by="name asc", limit=100),
+		"countries": frappe.get_all("Country", pluck="name", order_by="name asc", limit=300),
+		"saudi_cities": _get_saudi_cities(),
+		"open_rfqs": open_rfqs,
+		"commercial_proposals": commercial_proposals,
+		"purchase_orders": purchase_orders,
+		"purchase_invoices": purchase_invoices,
+		"enabled_sections": enabled_sections,
+		"summary": {
+			"pending_proposals": pending_proposals,
+			"total_po_amount": total_po_amount,
+			"total_outstanding": total_outstanding,
+			"currency": currency,
+		},
+		"counts": {
+			"open_rfqs": len(open_rfqs),
+			"commercial_proposals": len(commercial_proposals),
+			"purchase_orders": len(purchase_orders),
+			"purchase_invoices": len(purchase_invoices),
+		},
+	}
+
+
+@frappe.whitelist()
+def get_rfq_details(rfq_name: str) -> dict:
+	"""Return RFQ items for the invited Supplier."""
+	supplier_name = _get_portal_supplier()
+	if not frappe.db.exists("Request for Quotation Supplier", {"parent": rfq_name, "supplier": supplier_name}):
+		frappe.throw(_("You are not invited to Request for Quotation {0}.").format(rfq_name), frappe.PermissionError)
+
+	rfq = frappe.get_doc("Request for Quotation", rfq_name)
+	if rfq.docstatus != 1:
+		frappe.throw(_("Request for Quotation {0} is not open.").format(rfq_name))
+
+	return {
+		"name": rfq.name,
+		"company": rfq.company,
+		"transaction_date": str(rfq.transaction_date),
+		"message_for_supplier": rfq.message_for_supplier or "",
+		"items": [
+			{
+				"name": row.name,
+				"item_code": row.item_code,
+				"item_name": row.item_name,
+				"description": row.description,
+				"qty": row.qty,
+				"uom": row.uom,
+				"warehouse": row.warehouse,
+			}
+			for row in rfq.items
+		],
+	}
+
+
+@frappe.whitelist()
+def submit_rfq_quotation(
+	rfq_name: str,
+	items,
+	valid_till: str | None = None,
+	quotation_number: str | None = None,
+	technical_proposal: str | None = None,
+	technical_notes: str | None = None,
+	terms: str | None = None,
+) -> dict:
+	"""Create Commercial Proposal (Supplier Quotation) + optional Technical Evaluation from an invited RFQ."""
+	supplier_name = _get_portal_supplier()
+	if not frappe.db.exists("Request for Quotation Supplier", {"parent": rfq_name, "supplier": supplier_name}):
+		frappe.throw(_("You are not invited to Request for Quotation {0}.").format(rfq_name), frappe.PermissionError)
+
+	rfq = frappe.get_doc("Request for Quotation", rfq_name)
+	if rfq.docstatus != 1:
+		frappe.throw(_("Request for Quotation {0} is not open.").format(rfq_name))
+
+	if isinstance(items, str):
+		items = json.loads(items)
+	if not items:
+		frappe.throw(_("Please enter at least one item rate."))
+
+	rfq_item_map = {row.name: row for row in rfq.items}
+	sq = frappe.new_doc("Supplier Quotation")
+	sq.supplier = supplier_name
+	sq.company = rfq.company
+	sq.transaction_date = nowdate()
+	if valid_till:
+		sq.valid_till = valid_till
+	if quotation_number:
+		sq.quotation_number = quotation_number
+	if terms:
+		sq.terms = terms
+
+	for item_row in items:
+		rfq_item = rfq_item_map.get(item_row.get("rfq_item_name"))
+		if not rfq_item:
+			continue
+		rate = flt(item_row.get("rate"))
+		if rate < 0:
+			frappe.throw(_("Rate cannot be negative for {0}.").format(rfq_item.item_code))
+		sq.append(
+			"items",
+			{
+				"item_code": rfq_item.item_code,
+				"item_name": rfq_item.item_name,
+				"description": rfq_item.description,
+				"qty": flt(item_row.get("qty") or rfq_item.qty),
+				"uom": rfq_item.uom,
+				"warehouse": rfq_item.warehouse,
+				"rate": rate,
+				"request_for_quotation": rfq.name,
+				"request_for_quotation_item": rfq_item.name,
+				"material_request": rfq_item.material_request,
+				"material_request_item": rfq_item.material_request_item,
+			},
+		)
+
+	if not sq.items:
+		frappe.throw(_("No valid RFQ items were provided."))
+
+	sq.owner = rfq.owner
+	sq.workflow_state = "Draft"
+	te_name = None
+	current_user = frappe.session.user
+	try:
+		frappe.set_user("Administrator")
+		sq.insert(ignore_permissions=True)
+
+		if technical_proposal:
+			te = frappe.new_doc("Technical Evaluation")
+			te.supplier_quotation = sq.name
+			te.request_for_quotation = rfq.name
+			te.company = rfq.company
+			te.buyer = rfq.owner
+			te.technical_proposal = technical_proposal
+			te.technical_notes = technical_notes or ""
+			te.insert(ignore_permissions=True)
+			te_name = te.name
+
+			frappe.db.set_value(
+				"Supplier Quotation",
+				sq.name,
+				{
+					"custom_technical_evaluation": te.name,
+					"workflow_state": "Awaiting Technical Evaluation",
+				},
+			)
+	finally:
+		frappe.set_user(current_user)
+
+	return {
+		"commercial_proposal": sq.name,
+		"technical_evaluation": te_name,
+	}
+
+
+@frappe.whitelist()
+def update_supplier_onboarding(
+	tax_id: str | None = None,
+	cr_no: str | None = None,
+	country: str | None = None,
+	website: str | None = None,
+	address_line1: str | None = None,
+	address_line2: str | None = None,
+	city: str | None = None,
+	county: str | None = None,
+	state: str | None = None,
+	pincode: str | None = None,
+	phone: str | None = None,
+	bank_name: str | None = None,
+	bank_account_no: str | None = None,
+	iban: str | None = None,
+) -> dict:
+	"""Update Supplier VAT/CR, standard National Address, and standard Bank Account."""
+	supplier_name = _get_portal_supplier()
+	supplier_doc = frappe.get_doc("Supplier", supplier_name)
+	cr_fieldname = _get_cr_fieldname()
+
+	if tax_id is not None:
+		supplier_doc.tax_id = tax_id.strip()
+	if cr_fieldname and cr_no is not None:
+		supplier_doc.set(cr_fieldname, cr_no.strip())
+	if country:
+		supplier_doc.country = country
+	if website is not None:
+		supplier_doc.website = website.strip()
+
+	# Standard Address (ZATCA National Address)
+	if any(v for v in (address_line1, address_line2, city, county, pincode, phone)):
+		existing_addr = _get_primary_address(supplier_name)
+		if existing_addr.get("name"):
+			addr_doc = frappe.get_doc("Address", existing_addr["name"])
+		else:
+			addr_doc = frappe.new_doc("Address")
+			addr_doc.address_title = supplier_doc.supplier_name
+			addr_doc.address_type = "Billing"
+			addr_doc.is_primary_address = 1
+			addr_doc.append("links", {"link_doctype": "Supplier", "link_name": supplier_name})
+
+		addr_doc.address_line1 = (address_line1 or addr_doc.address_line1 or "").strip()
+		addr_doc.address_line2 = (address_line2 or addr_doc.address_line2 or "").strip()
+		addr_doc.city = (city or addr_doc.city or "").strip()
+		if hasattr(addr_doc, "county"):
+			addr_doc.county = (county or addr_doc.county or "").strip()
+		addr_doc.state = (state or addr_doc.state or "").strip()
+		addr_doc.pincode = (pincode or addr_doc.pincode or "").strip()
+		addr_doc.country = country or supplier_doc.country or addr_doc.country or "Saudi Arabia"
+		addr_doc.phone = (phone or addr_doc.phone or "").strip()
+		addr_doc.save(ignore_permissions=True)
+		supplier_doc.supplier_primary_address = addr_doc.name
+
+	# Standard Bank Account
+	if bank_name or bank_account_no or iban:
+		bank_name_clean = (bank_name or "").strip()
+		if bank_name_clean and not frappe.db.exists("Bank", bank_name_clean):
+			frappe.get_doc({"doctype": "Bank", "bank_name": bank_name_clean}).insert(ignore_permissions=True)
+
+		existing_ba = _get_default_bank_account(supplier_name)
+		if existing_ba.get("name"):
+			ba_doc = frappe.get_doc("Bank Account", existing_ba["name"])
+		else:
+			ba_doc = frappe.new_doc("Bank Account")
+			ba_doc.account_name = f"{supplier_doc.supplier_name} - Primary"
+			ba_doc.party_type = "Supplier"
+			ba_doc.party = supplier_name
+			ba_doc.is_default = 1
+
+		if bank_name_clean:
+			ba_doc.bank = bank_name_clean
+		if bank_account_no is not None:
+			ba_doc.bank_account_no = bank_account_no.strip()
+		if iban is not None:
+			ba_doc.iban = iban.strip()
+		ba_doc.save(ignore_permissions=True)
+		supplier_doc.default_bank_account = ba_doc.name
+
+	address = _get_primary_address(supplier_name)
+	bank_account = _get_default_bank_account(supplier_name)
+	onboarding = _compute_onboarding_progress(supplier_doc, cr_fieldname, address, bank_account)
+	supplier_doc.custom_onboarding_status = onboarding["status"]
+	if onboarding["status"] == "Completed":
+		supplier_doc.disabled = 0
+	supplier_doc.flags.from_onboarding_portal = True
+	supplier_doc.save(ignore_permissions=True)
+
+	return {"onboarding": onboarding}
+
+
+ACTIVATION_OVERRIDE_ROLES = {"System Manager", "Purchase Master Manager"}
+
+
+def validate_supplier_onboarding_status(doc, method=None):
+	"""Default Onboarding Template, keep incomplete Suppliers disabled unless activated by Purchase Master Manager."""
+	if not frappe.db.exists("DocType", "Supplier Onboarding Template"):
+		return
+
+	if not doc.get("custom_onboarding_template"):
+		default_tpl = frappe.db.get_value("Supplier Onboarding Template", {"is_default": 1}, "name")
+		if default_tpl:
+			doc.custom_onboarding_template = default_tpl
+
+	cr_fieldname = _get_cr_fieldname()
+	address = _get_primary_address(doc.name) if not doc.is_new() else {}
+	bank_account = _get_default_bank_account(doc.name) if not doc.is_new() else {}
+	onboarding = _compute_onboarding_progress(doc, cr_fieldname, address, bank_account)
+	doc.custom_onboarding_status = onboarding["status"]
+
+	if getattr(doc.flags, "from_onboarding_portal", False):
+		return
+
+	user = frappe.session.user
+	can_override = (
+		not user
+		or user == "Administrator"
+		or bool(set(frappe.get_roles(user)) & ACTIVATION_OVERRIDE_ROLES)
+	)
+
+	if method == "before_insert" and onboarding["status"] != "Completed" and not can_override:
+		doc.disabled = 1
+		return
+
+	if (
+		not doc.is_new()
+		and doc.get("custom_onboarding_template")
+		and onboarding["status"] != "Completed"
+		and not cint(doc.disabled)
+		and doc.has_value_changed("disabled")
+		and not can_override
+	):
+		frappe.throw(
+			_("Only Purchase Master Manager can activate a Supplier before onboarding is completed."),
+			frappe.PermissionError,
+		)
+
+
+@frappe.whitelist()
+def invite_supplier_to_portal(
+	supplier: str,
+	email: str,
+	first_name: str | None = None,
+	send_welcome_email: int = 1,
+) -> dict:
+	"""Create a Website User with Supplier role only and link them to Supplier Portal Users & Contact."""
+	caller = frappe.session.user
+	if caller != "Administrator" and not (set(frappe.get_roles(caller)) & INVITE_ALLOWED_ROLES):
+		frappe.throw(_("Only Buyers, Purchase Managers, or System Managers can invite Suppliers."), frappe.PermissionError)
+
+	email = (email or "").strip().lower()
+	if not email or "@" not in email:
+		frappe.throw(_("Please enter a valid email address."))
+
+	supplier_doc = frappe.get_doc("Supplier", supplier)
+
+	if frappe.db.exists("User", email):
+		user_doc = frappe.get_doc("User", email)
+		if "Supplier" not in [r.role for r in user_doc.roles]:
+			user_doc.append("roles", {"role": "Supplier"})
+			user_doc.save(ignore_permissions=True)
+	else:
+		user_doc = frappe.get_doc(
+			{
+				"doctype": "User",
+				"email": email,
+				"first_name": (first_name or supplier_doc.supplier_name or email.split("@")[0]).strip(),
+				"enabled": 1,
+				"user_type": "Website User",
+				"send_welcome_email": cint(send_welcome_email),
+				"roles": [{"role": "Supplier"}],
+			}
+		)
+		user_doc.insert(ignore_permissions=True)
+
+	# Link in Supplier.portal_users
+	if not any(row.user == email for row in (supplier_doc.portal_users or [])):
+		supplier_doc.append("portal_users", {"user": email})
+		supplier_doc.save(ignore_permissions=True)
+
+	# Ensure Contact with Dynamic Link exists for standard ERPNext portal resolution
+	contact_name = frappe.db.get_value("Contact", {"email_id": email}, "name") or frappe.db.get_value(
+		"Contact", {"user": email}, "name"
+	)
+	if contact_name:
+		contact = frappe.get_doc("Contact", contact_name)
+		if not contact.user:
+			contact.user = email
+		if not any(l.link_doctype == "Supplier" and l.link_name == supplier_doc.name for l in contact.links):
+			contact.append("links", {"link_doctype": "Supplier", "link_name": supplier_doc.name})
+		contact.save(ignore_permissions=True)
+	else:
+		contact = frappe.get_doc(
+			{
+				"doctype": "Contact",
+				"first_name": (first_name or supplier_doc.supplier_name).strip(),
+				"user": email,
+				"email_ids": [{"email_id": email, "is_primary": 1}],
+				"links": [{"link_doctype": "Supplier", "link_name": supplier_doc.name}],
+			}
+		)
+		contact.insert(ignore_permissions=True)
+
+	return {"user": email, "supplier": supplier_doc.name}
+
+
+def get_supplier_home_page(user: str | None = None) -> str | None:
+	"""Redirect Website Users with Supplier role to /portal on login."""
+	user = user or frappe.session.user
+	if user and user not in ("Guest", "Administrator"):
+		roles = set(frappe.get_roles(user))
+		if "Supplier" in roles and "System Manager" not in roles:
+			return "portal"
+	return None
+
+
+@frappe.whitelist()
+def get_commercial_proposal_details(name: str) -> dict:
+	"""Return item-level details of a Supplier Quotation (Commercial Proposal) owned by the Supplier."""
+	supplier_name = _get_portal_supplier()
+	sq = frappe.get_doc("Supplier Quotation", name)
+	if sq.supplier != supplier_name:
+		frappe.throw(_("Not permitted to view Commercial Proposal {0}.").format(name), frappe.PermissionError)
+
+	return {
+		"name": sq.name,
+		"transaction_date": str(sq.transaction_date or ""),
+		"valid_till": str(sq.valid_till or ""),
+		"quotation_number": sq.quotation_number or "",
+		"currency": sq.currency or "SAR",
+		"grand_total": flt(sq.grand_total),
+		"docstatus": sq.docstatus,
+		"can_edit": sq.docstatus == 0 and (sq.workflow_state or "") != "Rejected",
+		"terms": sq.terms or "",
+		"items": [
+			{
+				"name": row.name,
+				"item_code": row.item_code,
+				"item_name": row.item_name,
+				"qty": row.qty,
+				"uom": row.uom,
+				"rate": flt(row.rate),
+				"amount": flt(row.amount),
+			}
+			for row in sq.items
+		],
+	}
+
+
+@frappe.whitelist()
+def update_commercial_proposal(
+	name: str,
+	items,
+	valid_till: str | None = None,
+	quotation_number: str | None = None,
+	terms: str | None = None,
+) -> dict:
+	"""Allow Supplier to update Commercial Proposal rates/dates/terms while docstatus == 0 and not Rejected."""
+	supplier_name = _get_portal_supplier()
+	sq = frappe.get_doc("Supplier Quotation", name)
+	if sq.supplier != supplier_name:
+		frappe.throw(_("Not permitted to update Commercial Proposal {0}.").format(name), frappe.PermissionError)
+	if sq.docstatus != 0 or (sq.workflow_state or "") == "Rejected":
+		frappe.throw(_("Approved or Rejected Commercial Proposals cannot be edited."))
+
+	if isinstance(items, str):
+		items = json.loads(items)
+
+	rate_map = {row.get("item_name_row"): flt(row.get("rate")) for row in (items or []) if row.get("item_name_row")}
+	for row in sq.items:
+		if row.name in rate_map:
+			if rate_map[row.name] < 0:
+				frappe.throw(_("Rate cannot be negative for {0}.").format(row.item_code))
+			row.rate = rate_map[row.name]
+
+	if valid_till is not None:
+		sq.valid_till = valid_till or None
+	if quotation_number is not None:
+		sq.quotation_number = quotation_number.strip()
+	if terms is not None:
+		sq.terms = terms
+
+	current_user = frappe.session.user
+	try:
+		frappe.set_user("Administrator")
+		sq.save(ignore_permissions=True)
+	finally:
+		frappe.set_user(current_user)
+	return {"name": sq.name, "grand_total": flt(sq.grand_total)}
+
+
+@frappe.whitelist()
+def get_purchase_order_details(name: str) -> dict:
+	"""Return item-level details of a Purchase Order belonging to the Supplier."""
+	supplier_name = _get_portal_supplier()
+	po = frappe.get_doc("Purchase Order", name)
+	if po.supplier != supplier_name:
+		frappe.throw(_("Not permitted to view Purchase Order {0}.").format(name), frappe.PermissionError)
+
+	return {
+		"name": po.name,
+		"company": po.company,
+		"transaction_date": str(po.transaction_date or ""),
+		"schedule_date": str(po.schedule_date or ""),
+		"currency": po.currency or "SAR",
+		"grand_total": flt(po.grand_total),
+		"status": po.status,
+		"per_received": flt(po.per_received),
+		"per_billed": flt(po.per_billed),
+		"terms": po.terms or "",
+		"items": [
+			{
+				"item_code": row.item_code,
+				"item_name": row.item_name,
+				"qty": row.qty,
+				"uom": row.uom,
+				"rate": flt(row.rate),
+				"amount": flt(row.amount),
+			}
+			for row in po.items
+		],
+	}

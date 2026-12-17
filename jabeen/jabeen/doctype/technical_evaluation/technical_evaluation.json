@@ -1,0 +1,223 @@
+{
+ "actions": [],
+ "autoname": "TE-.YYYY.-.#####",
+ "creation": "2026-12-17 13:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "details_tab",
+  "section_break_proposal",
+  "technical_proposal",
+  "technical_notes",
+  "section_break_evaluation",
+  "working_sheet",
+  "justification",
+  "more_info_tab",
+  "section_break_assignment",
+  "evaluator_group",
+  "assigned_evaluators",
+  "column_break_assignment",
+  "assigned_on",
+  "section_break_references",
+  "supplier_quotation",
+  "request_for_quotation",
+  "column_break_references",
+  "company",
+  "buyer",
+  "amended_from",
+  "connections_tab"
+ ],
+ "fields": [
+  {
+   "fieldname": "details_tab",
+   "fieldtype": "Tab Break",
+   "label": "Details"
+  },
+  {
+   "fieldname": "section_break_proposal",
+   "fieldtype": "Section Break",
+   "label": "Technical Proposal"
+  },
+  {
+   "fieldname": "technical_proposal",
+   "fieldtype": "Attach",
+   "label": "Proposal Document"
+  },
+  {
+   "fieldname": "technical_notes",
+   "fieldtype": "Small Text",
+   "label": "Technical Notes"
+  },
+  {
+   "fieldname": "section_break_evaluation",
+   "fieldtype": "Section Break",
+   "label": "Evaluation Outcome"
+  },
+  {
+   "fieldname": "working_sheet",
+   "fieldtype": "Attach",
+   "label": "Working Sheet"
+  },
+  {
+   "fieldname": "justification",
+   "fieldtype": "Small Text",
+   "label": "Justification"
+  },
+  {
+   "fieldname": "more_info_tab",
+   "fieldtype": "Tab Break",
+   "label": "More Info"
+  },
+  {
+   "fieldname": "section_break_assignment",
+   "fieldtype": "Section Break",
+   "label": "Evaluator Assignment"
+  },
+  {
+   "fieldname": "evaluator_group",
+   "fieldtype": "Link",
+   "label": "Technical Evaluator Group",
+   "options": "User Group"
+  },
+  {
+   "fieldname": "assigned_evaluators",
+   "fieldtype": "Table MultiSelect",
+   "label": "Assigned Technical Evaluators",
+   "options": "Evaluation Assigned User"
+  },
+  {
+   "fieldname": "column_break_assignment",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "assigned_on",
+   "fieldtype": "Datetime",
+   "label": "Assigned On",
+   "read_only": 1
+  },
+  {
+   "fieldname": "section_break_references",
+   "fieldtype": "Section Break",
+   "label": "Reference Details"
+  },
+  {
+   "fieldname": "supplier_quotation",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Supplier Quotation",
+   "options": "Supplier Quotation",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fieldname": "request_for_quotation",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Request for Quotation",
+   "options": "Request for Quotation",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_references",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fetch_from": "supplier_quotation.company",
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1
+  },
+  {
+   "fieldname": "buyer",
+   "fieldtype": "Link",
+   "label": "Buyer",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "Technical Evaluation",
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "connections_tab",
+   "fieldtype": "Tab Break",
+   "label": "Connections",
+   "show_dashboard": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "is_submittable": 1,
+ "links": [
+  {
+   "link_doctype": "Supplier Quotation",
+   "link_fieldname": "custom_technical_evaluation"
+  }
+ ],
+ "modified": "2026-12-17 14:06:00.000000",
+ "modified_by": "Administrator",
+ "module": "Jabeen",
+ "name": "Technical Evaluation",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "cancel": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Purchase Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Buyer",
+   "write": 1
+  },
+  {
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "Technical Evaluator",
+   "submit": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

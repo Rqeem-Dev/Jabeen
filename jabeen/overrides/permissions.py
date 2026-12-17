@@ -107,7 +107,9 @@ def _get_user_companies(user: str) -> list[str]:
 	except Exception:
 		pass
 
-	selected = frappe.session.get("selected_company") if hasattr(frappe, "session") and frappe.session else None
+	selected = (
+		frappe.session.get("selected_company") if hasattr(frappe, "session") and frappe.session else None
+	)
 	if selected:
 		return [selected]
 
@@ -116,3 +118,117 @@ def _get_user_companies(user: str) -> list[str]:
 		return [default_company]
 
 	return []
+
+
+EVAL_FULL_ACCESS_ROLES = {"System Manager", "Purchase Manager"}
+
+
+def _user_in_assigned_or_group_sql(
+	table_alias: str,
+	parenttype: str,
+	group_field: str,
+	child_parentfield: str,
+	user: str,
+) -> str:
+	escaped_user = frappe.db.escape(user)
+	escaped_parenttype = frappe.db.escape(parenttype)
+	escaped_parentfield = frappe.db.escape(child_parentfield)
+	return (
+		f"(EXISTS (SELECT 1 FROM `tabEvaluation Assigned User` eau "
+		f"WHERE eau.parent = {table_alias}.`name` AND eau.parenttype = {escaped_parenttype} "
+		f"AND eau.parentfield = {escaped_parentfield} AND eau.user = {escaped_user}) "
+		f"OR EXISTS (SELECT 1 FROM `tabUser Group Member` ugm "
+		f"WHERE ugm.parent = {table_alias}.`{group_field}` AND ugm.parenttype = 'User Group' "
+		f"AND ugm.user = {escaped_user}))"
+	)
+
+
+def get_rfq_permission_query_conditions(user: str | None = None) -> str:
+	user = user or frappe.session.user
+	if not user or user == "Administrator":
+		return ""
+	if set(frappe.get_roles(user)) & EVAL_FULL_ACCESS_ROLES:
+		return ""
+	escaped_user = frappe.db.escape(user)
+	escaped_like = frappe.db.escape(f'%"{user}"%')
+	return f"(`tabRequest for Quotation`.`owner` = {escaped_user} or COALESCE(`tabRequest for Quotation`.`_assign`, '') LIKE {escaped_like})"
+
+
+def has_rfq_permission(doc, ptype="read", user=None) -> bool:
+	user = user or frappe.session.user
+	if not user or user == "Administrator" or (set(frappe.get_roles(user)) & EVAL_FULL_ACCESS_ROLES):
+		return True
+	assignees = frappe.parse_json(doc.get("_assign") or "[]") or []
+	return doc.get("owner") == user or user in assignees
+
+
+def get_technical_evaluation_permission_query_conditions(user: str | None = None) -> str:
+	user = user or frappe.session.user
+	if not user or user == "Administrator":
+		return ""
+	if set(frappe.get_roles(user)) & EVAL_FULL_ACCESS_ROLES:
+		return ""
+
+	escaped_user = frappe.db.escape(user)
+	buyer_cond = f"(`tabTechnical Evaluation`.`owner` = {escaped_user} OR `tabTechnical Evaluation`.`buyer` = {escaped_user})"
+	assigned_cond = _user_in_assigned_or_group_sql(
+		"`tabTechnical Evaluation`", "Technical Evaluation", "evaluator_group", "assigned_evaluators", user
+	)
+	post_assign_cond = (
+		"(`tabTechnical Evaluation`.`workflow_state` IN ('Awaiting Evaluation', 'Approved', 'Rejected') "
+		f"AND {assigned_cond})"
+	)
+	return f"({buyer_cond} OR {post_assign_cond})"
+
+
+def has_technical_evaluation_permission(doc, ptype="read", user=None) -> bool:
+	from jabeen.services.procurement_manager import get_assigned_users_for_evaluation
+
+	user = user or frappe.session.user
+	if not user or user == "Administrator" or (set(frappe.get_roles(user)) & EVAL_FULL_ACCESS_ROLES):
+		return True
+	if doc.get("owner") == user or doc.get("buyer") == user:
+		return True
+	if doc.get("workflow_state") not in ("Awaiting Evaluation", "Approved", "Rejected"):
+		return False
+	assigned = get_assigned_users_for_evaluation(doc.get("evaluator_group"), doc.get("assigned_evaluators"))
+	return user in assigned
+
+
+def get_supplier_quotation_permission_query_conditions(user: str | None = None) -> str:
+	user = user or frappe.session.user
+	if not user or user == "Administrator":
+		return ""
+	if set(frappe.get_roles(user)) & EVAL_FULL_ACCESS_ROLES:
+		return ""
+
+	escaped_user = frappe.db.escape(user)
+	buyer_cond = f"`tabSupplier Quotation`.`owner` = {escaped_user}"
+	assigned_cond = _user_in_assigned_or_group_sql(
+		"`tabSupplier Quotation`",
+		"Supplier Quotation",
+		"custom_commercial_group",
+		"custom_commercial_evaluators",
+		user,
+	)
+	post_assign_cond = (
+		"(`tabSupplier Quotation`.`workflow_state` IN ('Awaiting Commercial Committee', 'Approved', 'Rejected') "
+		f"AND {assigned_cond})"
+	)
+	return f"({buyer_cond} OR {post_assign_cond})"
+
+
+def has_supplier_quotation_permission(doc, ptype="read", user=None) -> bool:
+	from jabeen.services.procurement_manager import get_assigned_users_for_evaluation
+
+	user = user or frappe.session.user
+	if not user or user == "Administrator" or (set(frappe.get_roles(user)) & EVAL_FULL_ACCESS_ROLES):
+		return True
+	if doc.get("owner") == user:
+		return True
+	if doc.get("workflow_state") not in ("Awaiting Commercial Committee", "Approved", "Rejected"):
+		return False
+	assigned = get_assigned_users_for_evaluation(
+		doc.get("custom_commercial_group"), doc.get("custom_commercial_evaluators")
+	)
+	return user in assigned

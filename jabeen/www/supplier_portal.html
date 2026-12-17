@@ -1,0 +1,17 @@
+{% extends "templates/web.html" %}
+
+{% block title %}{{ _("Supplier Portal") }}{% endblock %}
+
+{% block style %}
+<link rel="stylesheet" href="/supplier_portal.css">
+{% endblock %}
+
+{% block page_content %}
+<div id="supplier-portal-app" class="sp-page">
+	<div class="sp-loading text-muted">{{ _("Loading Supplier Portal...") }}</div>
+</div>
+{% endblock %}
+
+{% block script %}
+<script src="/supplier_portal.js"></script>
+{% endblock %}

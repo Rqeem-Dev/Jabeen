@@ -24,6 +24,9 @@ doctype_js = {
 	"Interview Type": "public/js/interview_type.js",
 	"Interview Feedback": "public/js/interview_feedback.js",
 	"Interview": "public/js/interview.js",
+	"Supplier Quotation": "public/js/supplier_quotation.js",
+	"Technical Evaluation": "public/js/technical_evaluation.js",
+	"Supplier": "public/js/supplier.js",
 }
 
 doctype_list_js = {
@@ -47,12 +50,18 @@ before_uninstall = "jabeen.setup.uninstall.before_uninstall"
 permission_query_conditions = {
 	"Service Request": "jabeen.overrides.permissions.get_service_request_permission_query_conditions",
 	"Material Request": "jabeen.overrides.permissions.get_material_request_permission_query_conditions",
+	"Request for Quotation": "jabeen.overrides.permissions.get_rfq_permission_query_conditions",
+	"Supplier Quotation": "jabeen.overrides.permissions.get_supplier_quotation_permission_query_conditions",
+	"Technical Evaluation": "jabeen.overrides.permissions.get_technical_evaluation_permission_query_conditions",
 }
 
 has_permission = {
 	"Service Request": "jabeen.overrides.permissions.has_service_request_permission",
 	"Task": "jabeen.overrides.permissions.has_task_permission",
 	"Material Request": "jabeen.overrides.permissions.has_material_request_permission",
+	"Request for Quotation": "jabeen.overrides.permissions.has_rfq_permission",
+	"Supplier Quotation": "jabeen.overrides.permissions.has_supplier_quotation_permission",
+	"Technical Evaluation": "jabeen.overrides.permissions.has_technical_evaluation_permission",
 }
 
 # Document Events
@@ -67,7 +76,15 @@ doc_events = {
 		"validate": "jabeen.services.procurement_manager.validate_buyer_on_procurement_doc",
 	},
 	"Supplier Quotation": {
-		"validate": "jabeen.services.procurement_manager.validate_buyer_on_procurement_doc",
+		"validate": [
+			"jabeen.services.procurement_manager.validate_buyer_on_procurement_doc",
+			"jabeen.services.procurement_manager.validate_supplier_quotation_evaluation",
+		],
+		"before_submit": "jabeen.services.procurement_manager.validate_supplier_quotation_evaluation",
+	},
+	"Supplier": {
+		"before_insert": "jabeen.api.supplier_portal.validate_supplier_onboarding_status",
+		"validate": "jabeen.api.supplier_portal.validate_supplier_onboarding_status",
 	},
 	"Task": {
 		"validate": "jabeen.services.internal_service_manager.validate_internal_service_task",
@@ -147,4 +164,12 @@ override_doctype_dashboards = {
 	"Purchase Invoice": "jabeen.overrides.dashboards.extend_purchase_invoice_dashboard",
 	"Overtime Request": "jabeen.overrides.hr_dashboards.extend_overtime_request_dashboard",
 	"Business Trip": "jabeen.overrides.hr_dashboards.extend_business_trip_dashboard",
+	"Supplier Quotation": "jabeen.overrides.dashboards.extend_supplier_quotation_dashboard",
 }
+
+website_route_rules = [
+	{"from_route": "/portal", "to_route": "jabeen_portal"},
+	{"from_route": "/supplier-portal", "to_route": "jabeen_portal"},
+]
+
+get_website_user_home_page = "jabeen.api.supplier_portal.get_supplier_home_page"
