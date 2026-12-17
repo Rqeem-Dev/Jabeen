@@ -422,6 +422,38 @@ def get_rfq_details(rfq_name: str) -> dict:
 
 
 @frappe.whitelist()
+def upload_portal_file() -> dict:
+	"""Allow an authenticated Supplier Portal user to upload a private attachment."""
+	supplier_name = _get_portal_supplier()
+	uploaded = frappe.request.files.get("file") if frappe.request and frappe.request.files else None
+	if not uploaded or not uploaded.filename:
+		frappe.throw(_("Please select a file to upload."))
+
+	content = uploaded.stream.read()
+	if not content:
+		frappe.throw(_("Uploaded file is empty."))
+
+	current_user = frappe.session.user
+	try:
+		frappe.set_user("Administrator")
+		file_doc = frappe.get_doc(
+			{
+				"doctype": "File",
+				"file_name": uploaded.filename,
+				"content": content,
+				"is_private": 1,
+				"attached_to_doctype": "Supplier",
+				"attached_to_name": supplier_name,
+			}
+		)
+		file_doc.save(ignore_permissions=True)
+	finally:
+		frappe.set_user(current_user)
+
+	return {"file_url": file_doc.file_url, "file_name": file_doc.file_name}
+
+
+@frappe.whitelist()
 def submit_rfq_quotation(
 	rfq_name: str,
 	items,
@@ -492,14 +524,15 @@ def submit_rfq_quotation(
 		frappe.set_user("Administrator")
 		sq.insert(ignore_permissions=True)
 
-		if technical_proposal:
+		if technical_proposal or technical_notes:
 			te = frappe.new_doc("Technical Evaluation")
 			te.supplier_quotation = sq.name
 			te.request_for_quotation = rfq.name
 			te.company = rfq.company
 			te.buyer = rfq.owner
-			te.technical_proposal = technical_proposal
+			te.technical_proposal = technical_proposal or ""
 			te.technical_notes = technical_notes or ""
+			te.flags.ignore_validate = True
 			te.insert(ignore_permissions=True)
 			te_name = te.name
 
@@ -870,15 +903,16 @@ def update_commercial_proposal(
 					te_updates["technical_notes"] = technical_notes or ""
 				if te_updates:
 					frappe.db.set_value("Technical Evaluation", te_name, te_updates)
-		elif not te_name and technical_proposal:
+		elif not te_name and (technical_proposal or technical_notes):
 			rfq_name = next((r.request_for_quotation for r in sq.items if r.request_for_quotation), None)
 			te = frappe.new_doc("Technical Evaluation")
 			te.supplier_quotation = sq.name
 			te.request_for_quotation = rfq_name
 			te.company = sq.company
 			te.buyer = sq.owner
-			te.technical_proposal = technical_proposal
+			te.technical_proposal = technical_proposal or ""
 			te.technical_notes = technical_notes or ""
+			te.flags.ignore_validate = True
 			te.insert(ignore_permissions=True)
 			sq_updates = {"custom_technical_evaluation": te.name}
 			if frappe.get_meta("Supplier Quotation").has_field("workflow_state"):

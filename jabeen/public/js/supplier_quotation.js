@@ -8,6 +8,30 @@ frappe.ui.form.on("Supplier Quotation", {
 		if (is_commercial_only) {
 			frm.set_df_property("custom_technical_evaluation", "hidden", 1);
 		}
+		if (!frm.is_new() && frm.doc.workflow_state === "Draft") {
+			frappe.db
+				.get_value(
+					"Technical Evaluation",
+					{ supplier_quotation: frm.doc.name, docstatus: ["<", 2] },
+					"name",
+				)
+				.then((r) => {
+					if (r && r.message && r.message.name) {
+						frm.page.remove_inner_button(
+							__("Create Technical Proposal"),
+							__("Actions"),
+						);
+						frm.set_df_property("custom_technical_evaluation", "hidden", 0);
+						frm.set_value("custom_technical_evaluation", r.message.name);
+						frm.dashboard.set_headline(
+							__(
+								"Technical Evaluation {0} already exists — Awaiting Technical Evaluation.",
+								[r.message.name],
+							),
+						);
+					}
+				});
+		}
 	},
 
 	before_workflow_action(frm) {

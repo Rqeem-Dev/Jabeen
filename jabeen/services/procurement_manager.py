@@ -389,14 +389,18 @@ def link_technical_evaluation_to_supplier_quotation(doc, method=None):
 			"Supplier Quotation", doc.supplier_quotation, "custom_technical_evaluation", doc.name, update_modified=False
 		)
 	if (
-		doc.get("amended_from")
-		and doc.get("workflow_state") == "Awaiting Evaluation"
+		(doc.get("workflow_state") or "") in ("", "Draft", "Awaiting Evaluation")
 		and sq_vals.docstatus == 0
 		and sq_vals.workflow_state in ("Draft", "Rejected")
 	):
-		frappe.db.set_value(
-			"Supplier Quotation", doc.supplier_quotation, "workflow_state", "Awaiting Technical Evaluation"
-		)
+		if frappe.get_meta("Supplier Quotation").has_field("workflow_state"):
+			frappe.db.set_value(
+				"Supplier Quotation",
+				doc.supplier_quotation,
+				"workflow_state",
+				"Awaiting Technical Evaluation",
+				update_modified=False,
+			)
 
 
 def on_cancel_technical_evaluation(doc, method=None):

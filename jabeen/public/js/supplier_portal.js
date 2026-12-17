@@ -94,6 +94,83 @@ frappe.ready(() => {
 		return `<span class="sp-badge ${cls}">${frappe.utils.escape_html(status || "Draft")}</span>`;
 	}
 
+	function makePortalAttachControl(parent, label, initialUrl = "") {
+		let fileUrl = initialUrl || "";
+		const wrap = document.createElement("div");
+		wrap.className = "frappe-control";
+		wrap.innerHTML = `
+			<div class="form-group">
+				<label class="control-label">${frappe.utils.escape_html(label)}</label>
+				<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;">
+					<input type="file" style="display:none;" class="sp-attach-input">
+					<button type="button" class="sp-btn sp-attach-btn">${__("Attach")}</button>
+					<span class="sp-attach-status" style="font-size:12px;color:#4b5563;"></span>
+				</div>
+			</div>
+		`;
+		parent.appendChild(wrap);
+
+		const fileInput = wrap.querySelector(".sp-attach-input");
+		const attachBtn = wrap.querySelector(".sp-attach-btn");
+		const statusEl = wrap.querySelector(".sp-attach-status");
+
+		const renderStatus = () => {
+			if (!fileUrl) {
+				statusEl.innerHTML = "";
+				attachBtn.textContent = __("Attach");
+				return;
+			}
+			const fname = fileUrl.split("/").pop() || __("Attached");
+			attachBtn.textContent = __("Change");
+			statusEl.innerHTML = `
+				<a href="${frappe.utils.escape_html(fileUrl)}" target="_blank" rel="noopener">${frappe.utils.escape_html(fname)}</a>
+				<button type="button" class="sp-btn sp-attach-clear" style="padding:2px 6px;font-size:11px;margin-left:4px;">✕</button>
+			`;
+			statusEl.querySelector(".sp-attach-clear").onclick = () => {
+				fileUrl = "";
+				fileInput.value = "";
+				renderStatus();
+			};
+		};
+		renderStatus();
+
+		attachBtn.onclick = () => fileInput.click();
+		fileInput.onchange = async () => {
+			const file = fileInput.files && fileInput.files[0];
+			if (!file) return;
+			attachBtn.disabled = true;
+			attachBtn.textContent = __("Uploading...");
+			try {
+				const fd = new FormData();
+				fd.append("file", file);
+				const resp = await fetch(
+					"/api/method/jabeen.api.supplier_portal.upload_portal_file",
+					{
+						method: "POST",
+						headers: { "X-Frappe-CSRF-Token": frappe.csrf_token },
+						body: fd,
+					},
+				);
+				const data = await resp.json();
+				if (!resp.ok || data.exc || !data.message?.file_url) {
+					throw new Error(data._server_messages || __("Upload failed"));
+				}
+				fileUrl = data.message.file_url;
+				renderStatus();
+			} catch (err) {
+				frappe.show_alert({
+					message: __("Could not upload file. Please try again."),
+					indicator: "red",
+				});
+				renderStatus();
+			} finally {
+				attachBtn.disabled = false;
+			}
+		};
+
+		return { get_value: () => fileUrl };
+	}
+
 	function getStepStates(checklist, templateSteps) {
 		const allowed =
 			Array.isArray(templateSteps) && templateSteps.length ? templateSteps : [1, 2, 3, 4];
@@ -422,7 +499,11 @@ frappe.ready(() => {
 						<td>${frappe.utils.escape_html(r.transaction_date || "")}</td>
 						<td>${r.commercial_proposal ? `${frappe.utils.escape_html(r.commercial_proposal)} ${statusBadge(r.proposal_state)}` : statusBadge("Open")}</td>
 						<td style="text-align:right;">
-							<button class="sp-btn sp-btn-primary" data-respond-rfq="${frappe.utils.escape_html(r.name)}">${__("Submit Proposal")}</button>
+							${
+								r.commercial_proposal
+									? `<button class="sp-btn" data-view-proposal="${frappe.utils.escape_html(r.commercial_proposal)}">${__("View Proposal")}</button>`
+									: `<button class="sp-btn sp-btn-primary" data-respond-rfq="${frappe.utils.escape_html(r.name)}">${__("Submit Proposal")}</button>`
+							}
 						</td>
 					</tr>`,
 			},
@@ -686,12 +767,11 @@ frappe.ready(() => {
 				}
 				if (doc.can_edit_technical) {
 					const techFieldsEl = backdrop.querySelector("#sp-vprop-tech-fields");
-					ctrls.technical_proposal = makeCtrl(techFieldsEl, {
-						fieldname: "technical_proposal",
-						fieldtype: "Attach",
-						label: __("Technical Proposal Attachment"),
-						default: doc.technical_proposal || "",
-					});
+					ctrls.technical_proposal = makePortalAttachControl(
+						techFieldsEl,
+						__("Technical Proposal Attachment"),
+						doc.technical_proposal || "",
+					);
 					ctrls.technical_notes = makeCtrl(techFieldsEl, {
 						fieldname: "technical_notes",
 						fieldtype: "Small Text",
@@ -918,11 +998,11 @@ frappe.ready(() => {
 						fieldtype: "Small Text",
 						label: __("Commercial Terms / Notes"),
 					}),
-					technical_proposal: makeCtrl(techFieldsEl, {
-						fieldname: "technical_proposal",
-						fieldtype: "Attach",
-						label: __("Technical Proposal Attachment"),
-					}),
+					technical_proposal: makePortalAttachControl(
+						techFieldsEl,
+						__("Technical Proposal Attachment"),
+						"",
+					),
 					technical_notes: makeCtrl(techFieldsEl, {
 						fieldname: "technical_notes",
 						fieldtype: "Small Text",
