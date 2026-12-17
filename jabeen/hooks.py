@@ -81,6 +81,8 @@ doc_events = {
 			"jabeen.services.procurement_manager.validate_supplier_quotation_evaluation",
 		],
 		"before_submit": "jabeen.services.procurement_manager.validate_supplier_quotation_evaluation",
+		"on_cancel": "jabeen.services.procurement_manager.handle_supplier_quotation_cancel",
+		"on_trash": "jabeen.services.procurement_manager.handle_supplier_quotation_trash",
 	},
 	"Supplier": {
 		"before_insert": "jabeen.api.supplier_portal.validate_supplier_onboarding_status",
@@ -173,3 +175,5 @@ website_route_rules = [
 ]
 
 get_website_user_home_page = "jabeen.api.supplier_portal.get_supplier_home_page"
+
+ignore_links_on_delete = ["Technical Evaluation"]

@@ -220,3 +220,28 @@ class TestProcurementEvaluation(UnitTestCase):
 		sq.reload()
 		self.assertEqual(sq.custom_technical_evaluation, te_amended.name)
 		self.assertEqual(sq.workflow_state, "Awaiting Technical Evaluation")
+
+	def test_delete_supplier_quotation_deletes_linked_technical_evaluation(self):
+		frappe.set_user("test_buyer_a@example.com")
+		sq = frappe.get_doc(
+			{
+				"doctype": "Supplier Quotation",
+				"supplier": self.supplier,
+				"company": self.company,
+				"transaction_date": frappe.utils.nowdate(),
+				"items": [{"item_code": self.item, "qty": 1, "rate": 100}],
+			}
+		).insert(ignore_permissions=True)
+
+		res = submit_for_technical_evaluation(
+			supplier_quotation=sq.name,
+			technical_proposal="/files/tech_del_test.pdf",
+			assigned_evaluators=["test_eval_tech@example.com"],
+			technical_notes="Delete cascade test",
+		)
+		te_name = res["technical_evaluation"]
+		self.assertTrue(frappe.db.exists("Technical Evaluation", te_name))
+
+		frappe.delete_doc("Supplier Quotation", sq.name, ignore_permissions=True)
+		self.assertFalse(frappe.db.exists("Supplier Quotation", sq.name))
+		self.assertFalse(frappe.db.exists("Technical Evaluation", te_name))

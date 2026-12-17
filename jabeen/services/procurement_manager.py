@@ -255,6 +255,48 @@ def _parse_user_list(raw_users) -> list[str]:
 
 
 @frappe.whitelist()
+def assign_technical_evaluators(
+	supplier_quotation: str,
+	evaluator_group: str | None = None,
+	assigned_evaluators: str | list | None = None,
+) -> dict:
+	"""Assign Technical Evaluator Group / Evaluators to the linked Technical Evaluation from Supplier Quotation."""
+	sq = frappe.get_doc("Supplier Quotation", supplier_quotation)
+	if not sq.has_permission("write"):
+		frappe.throw(
+			_("Not permitted to update Supplier Quotation {0}.").format(sq.name), frappe.PermissionError
+		)
+
+	users = _parse_user_list(assigned_evaluators)
+	if not evaluator_group and not users:
+		frappe.throw(_("Please assign a Technical Evaluator Group or at least one Technical Evaluator."))
+
+	te_name = sq.get("custom_technical_evaluation") or frappe.db.get_value(
+		"Technical Evaluation",
+		{"supplier_quotation": sq.name, "docstatus": ["<", 2]},
+		"name",
+	)
+	if not te_name:
+		frappe.throw(_("No active Technical Evaluation found for Supplier Quotation {0}.").format(sq.name))
+
+	te = frappe.get_doc("Technical Evaluation", te_name)
+	te.evaluator_group = evaluator_group or None
+	te.set("assigned_evaluators", [{"user": u} for u in users])
+	te.assigned_on = frappe.utils.now_datetime()
+	if (te.get("workflow_state") or "") in ("", "Draft"):
+		te.workflow_state = "Awaiting Evaluation"
+	te.save(ignore_permissions=True)
+
+	sq_updates = {"custom_technical_evaluation": te.name}
+	if frappe.get_meta("Supplier Quotation").has_field("workflow_state"):
+		sq_updates["workflow_state"] = "Awaiting Technical Evaluation"
+	frappe.db.set_value("Supplier Quotation", sq.name, sq_updates)
+
+	sq.reload()
+	return {"technical_evaluation": te.name, "modified": str(sq.modified)}
+
+
+@frappe.whitelist()
 def submit_for_technical_evaluation(
 	supplier_quotation: str,
 	technical_proposal: str,
@@ -388,17 +430,25 @@ def link_technical_evaluation_to_supplier_quotation(doc, method=None):
 		frappe.db.set_value(
 			"Supplier Quotation", doc.supplier_quotation, "custom_technical_evaluation", doc.name, update_modified=False
 		)
+	has_evaluators = bool(doc.get("evaluator_group") or doc.get("assigned_evaluators"))
+	if has_evaluators:
+		target_sq_state = "Awaiting Technical Evaluation"
+	elif frappe.db.exists("Workflow State", "Awaiting Technical Evaluator"):
+		target_sq_state = "Awaiting Technical Evaluator"
+	else:
+		target_sq_state = "Awaiting Technical Evaluation"
+
 	if (
 		(doc.get("workflow_state") or "") in ("", "Draft", "Awaiting Evaluation")
 		and sq_vals.docstatus == 0
-		and sq_vals.workflow_state in ("Draft", "Rejected")
+		and sq_vals.workflow_state in ("Draft", "Awaiting Technical Evaluator", "Rejected")
 	):
 		if frappe.get_meta("Supplier Quotation").has_field("workflow_state"):
 			frappe.db.set_value(
 				"Supplier Quotation",
 				doc.supplier_quotation,
 				"workflow_state",
-				"Awaiting Technical Evaluation",
+				target_sq_state,
 				update_modified=False,
 			)
 
@@ -538,3 +588,52 @@ def validate_supplier_quotation_evaluation(doc, method=None):
 						),
 						frappe.PermissionError,
 					)
+
+
+def handle_supplier_quotation_cancel(doc, method=None):
+	"""Cancel linked Technical Evaluation records when a Supplier Quotation is cancelled."""
+	doc.ignore_linked_doctypes = list(set(doc.get("ignore_linked_doctypes") or []) | {"Technical Evaluation"})
+	if not frappe.db.exists("DocType", "Technical Evaluation"):
+		return
+	linked_tes = frappe.get_all(
+		"Technical Evaluation",
+		filters={"supplier_quotation": doc.name, "docstatus": ["<", 2]},
+		fields=["name", "docstatus"],
+	)
+	for row in linked_tes:
+		te = frappe.get_doc("Technical Evaluation", row.name)
+		te.flags.ignore_permissions = True
+		te.ignore_linked_doctypes = list(set(te.get("ignore_linked_doctypes") or []) | {"Supplier Quotation"})
+		if te.docstatus == 1:
+			te.cancel()
+		else:
+			frappe.db.set_value(
+				"Technical Evaluation",
+				te.name,
+				{"docstatus": 2, "workflow_state": "Cancelled"},
+				update_modified=False,
+			)
+
+
+def handle_supplier_quotation_trash(doc, method=None):
+	"""Delete linked Technical Evaluation records when a Supplier Quotation is deleted."""
+	if not frappe.db.exists("DocType", "Technical Evaluation"):
+		return
+	if frappe.get_meta("Supplier Quotation").has_field("custom_technical_evaluation"):
+		frappe.db.set_value(
+			"Supplier Quotation", doc.name, "custom_technical_evaluation", None, update_modified=False
+		)
+	linked_tes = frappe.get_all(
+		"Technical Evaluation",
+		filters={"supplier_quotation": doc.name},
+		fields=["name", "docstatus"],
+	)
+	for row in linked_tes:
+		if row.docstatus == 1:
+			te = frappe.get_doc("Technical Evaluation", row.name)
+			te.flags.ignore_permissions = True
+			te.ignore_linked_doctypes = list(
+				set(te.get("ignore_linked_doctypes") or []) | {"Supplier Quotation"}
+			)
+			te.cancel()
+		frappe.delete_doc("Technical Evaluation", row.name, ignore_permissions=True, force=True)

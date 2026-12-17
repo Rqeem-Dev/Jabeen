@@ -22,6 +22,13 @@ def _get_cr_fieldname() -> str | None:
 	return None
 
 
+def _awaiting_evaluator_state() -> str:
+	"""Return 'Awaiting Technical Evaluator' if configured on Supplier Quotation workflow, else 'Awaiting Technical Evaluation'."""
+	if frappe.db.exists("Workflow State", "Awaiting Technical Evaluator"):
+		return "Awaiting Technical Evaluator"
+	return "Awaiting Technical Evaluation"
+
+
 def _portal_proposal_stage(workflow_state: str | None, status: str | None) -> str:
 	stage = (workflow_state or status or "Draft").strip()
 	return "Submitted" if stage == "Draft" else stage
@@ -538,7 +545,7 @@ def submit_rfq_quotation(
 
 			sq_updates = {"custom_technical_evaluation": te.name}
 			if frappe.get_meta("Supplier Quotation").has_field("workflow_state"):
-				sq_updates["workflow_state"] = "Awaiting Technical Evaluation"
+				sq_updates["workflow_state"] = _awaiting_evaluator_state()
 			frappe.db.set_value("Supplier Quotation", sq.name, sq_updates)
 	finally:
 		frappe.set_user(current_user)
@@ -788,12 +795,13 @@ def get_commercial_proposal_details(name: str) -> dict:
 		)
 
 	supplier_updated = cint(sq.get("custom_supplier_updated"))
+	allow_supplier_edit = cint(sq.get("custom_allow_supplier_edit"))
 	raw_stage = (sq.get("workflow_state") or sq.status or "Draft").strip()
 	display_stage = _portal_proposal_stage(sq.get("workflow_state"), sq.status)
 	can_edit = (
-		sq.docstatus == 0
-		and raw_stage not in ("Draft", "Submitted", "Approved", "Rejected")
-		and not supplier_updated
+		bool(allow_supplier_edit)
+		and sq.docstatus == 0
+		and raw_stage not in ("Approved", "Rejected")
 	)
 	can_edit_technical = can_edit and (
 		not te or (te.docstatus == 0 and (te.get("workflow_state") or "") not in ("Approved", "Rejected"))
@@ -846,11 +854,15 @@ def update_commercial_proposal(
 	sq = frappe.get_doc("Supplier Quotation", name)
 	if sq.supplier != supplier_name:
 		frappe.throw(_("Not permitted to update Proposal {0}.").format(name), frappe.PermissionError)
-	if cint(sq.get("custom_supplier_updated")):
-		frappe.throw(_("This Proposal has already been updated once and can no longer be edited."))
 	raw_stage = (sq.get("workflow_state") or sq.status or "Draft").strip()
-	if sq.docstatus != 0 or raw_stage in ("Draft", "Submitted", "Approved", "Rejected"):
-		frappe.throw(_("Submitted, Approved, or Rejected Proposals cannot be edited."))
+	if sq.docstatus != 0 or raw_stage in ("Approved", "Rejected"):
+		frappe.throw(_("Approved or Rejected Proposals cannot be edited."))
+	if not cint(sq.get("custom_allow_supplier_edit")):
+		frappe.throw(
+			_(
+				"This Proposal is locked for internal evaluation. Ask Procurement to enable 'Allow Supplier to Edit' if changes are needed."
+			)
+		)
 
 	if isinstance(items, str):
 		items = json.loads(items)
@@ -869,6 +881,7 @@ def update_commercial_proposal(
 	if terms is not None:
 		sq.terms = terms
 	sq.custom_supplier_updated = 1
+	sq.custom_allow_supplier_edit = 0
 
 	current_user = frappe.session.user
 	try:
@@ -916,7 +929,7 @@ def update_commercial_proposal(
 			te.insert(ignore_permissions=True)
 			sq_updates = {"custom_technical_evaluation": te.name}
 			if frappe.get_meta("Supplier Quotation").has_field("workflow_state"):
-				sq_updates["workflow_state"] = "Awaiting Technical Evaluation"
+				sq_updates["workflow_state"] = _awaiting_evaluator_state()
 			frappe.db.set_value("Supplier Quotation", sq.name, sq_updates)
 	finally:
 		frappe.set_user(current_user)

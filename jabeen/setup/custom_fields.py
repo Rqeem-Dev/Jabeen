@@ -460,6 +460,15 @@ APP_OWNED_CUSTOM_FIELDS: dict[str, list[dict]] = {
 			"no_copy": 1,
 			"module": APP_MODULE,
 		},
+		{
+			"fieldname": "custom_allow_supplier_edit",
+			"fieldtype": "Check",
+			"label": "Allow Supplier to Edit",
+			"default": "0",
+			"insert_after": "custom_supplier_updated",
+			"no_copy": 1,
+			"module": APP_MODULE,
+		},
 	],
 	"Supplier": [
 		{

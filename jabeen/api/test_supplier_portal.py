@@ -109,8 +109,21 @@ class TestSupplierPortal(UnitTestCase):
 
 		prop_details = get_commercial_proposal_details(sub_res["commercial_proposal"])
 		self.assertEqual(len(prop_details["items"]), 1)
-		self.assertTrue(prop_details["can_edit"])
+		self.assertFalse(prop_details["can_edit"])
 		self.assertEqual(prop_details["technical_notes"], "Portal technical proposal")
+		self.assertRaises(
+			frappe.ValidationError,
+			update_commercial_proposal,
+			name=sub_res["commercial_proposal"],
+			items=[{"item_name_row": prop_details["items"][0]["name"], "rate": 250}],
+		)
+
+		# Backend enables Allow Supplier to Edit
+		frappe.db.set_value(
+			"Supplier Quotation", sub_res["commercial_proposal"], "custom_allow_supplier_edit", 1
+		)
+		unlocked_details = get_commercial_proposal_details(sub_res["commercial_proposal"])
+		self.assertTrue(unlocked_details["can_edit"])
 
 		upd_res = update_commercial_proposal(
 			name=sub_res["commercial_proposal"],
@@ -132,6 +145,12 @@ class TestSupplierPortal(UnitTestCase):
 		locked_details = get_commercial_proposal_details(sub_res["commercial_proposal"])
 		self.assertFalse(locked_details["can_edit"])
 		self.assertTrue(locked_details["supplier_updated"])
+		self.assertEqual(
+			frappe.db.get_value(
+				"Supplier Quotation", sub_res["commercial_proposal"], "custom_allow_supplier_edit"
+			),
+			0,
+		)
 		self.assertRaises(
 			frappe.ValidationError,
 			update_commercial_proposal,

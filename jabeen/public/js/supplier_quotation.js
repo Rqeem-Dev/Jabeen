@@ -44,6 +44,10 @@ frappe.ui.form.on("Supplier Quotation", {
 			return open_technical_evaluation_dialog(frm);
 		}
 
+		if (action === "Assign Technical Evaluator") {
+			return open_assign_technical_evaluator_dialog(frm);
+		}
+
 		if (action === "Send to Commercial Committee") {
 			const has_group = Boolean(frm.doc.custom_commercial_group);
 			const has_users = (frm.doc.custom_commercial_evaluators || []).length > 0;
@@ -131,6 +135,71 @@ function open_technical_evaluation_dialog(frm) {
 						d.hide();
 						frm.doc.custom_technical_evaluation = r.message.technical_evaluation;
 						if (r.message.modified) {
+							frm.doc.modified = r.message.modified;
+						}
+						resolve();
+					},
+				});
+			},
+		});
+		d.onhide = () => {
+			if (!resolved) {
+				reject();
+			}
+		};
+		frappe.dom.unfreeze();
+		d.show();
+	});
+}
+
+function open_assign_technical_evaluator_dialog(frm) {
+	return new Promise((resolve, reject) => {
+		let resolved = false;
+		const d = new frappe.ui.Dialog({
+			title: __("Assign Technical Evaluators"),
+			fields: [
+				{
+					fieldname: "evaluator_group",
+					fieldtype: "Link",
+					label: __("Technical Evaluator Group"),
+					options: "User Group",
+				},
+				{
+					fieldname: "assigned_evaluators",
+					fieldtype: "MultiSelectPills",
+					label: __("Technical Evaluators"),
+					get_data: get_enabled_users,
+				},
+			],
+			primary_action_label: __("Assign Evaluators"),
+			primary_action(values) {
+				const users = values.assigned_evaluators || [];
+				if (!values.evaluator_group && !users.length) {
+					frappe.msgprint(
+						__(
+							"Please assign a Technical Evaluator Group or at least one Technical Evaluator.",
+						),
+					);
+					return;
+				}
+				frappe.call({
+					method: "jabeen.services.procurement_manager.assign_technical_evaluators",
+					args: {
+						supplier_quotation: frm.doc.name,
+						evaluator_group: values.evaluator_group || null,
+						assigned_evaluators: users,
+					},
+					freeze: true,
+					callback(r) {
+						if (r.exc) {
+							return;
+						}
+						resolved = true;
+						d.hide();
+						if (r.message?.technical_evaluation) {
+							frm.doc.custom_technical_evaluation = r.message.technical_evaluation;
+						}
+						if (r.message?.modified) {
 							frm.doc.modified = r.message.modified;
 						}
 						resolve();
