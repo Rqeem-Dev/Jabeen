@@ -3,7 +3,7 @@
 
 {% block style %}
 {% if not doctype and is_supplier_portal %}
-<link rel="stylesheet" href="/supplier_portal.css">
+<link rel="stylesheet" href="/assets/jabeen/css/supplier_portal.css">
 {% endif %}
 {% endblock %}
 
@@ -40,6 +40,6 @@
 {% block script %}
 {% if not doctype and is_supplier_portal %}
 {{ include_script("controls.bundle.js") }}
-<script src="/supplier_portal.js"></script>
+<script src="/assets/jabeen/js/supplier_portal.js"></script>
 {% endif %}
 {% endblock %}

@@ -60,6 +60,9 @@ frappe.ready(() => {
 				}
 				render();
 			},
+			error() {
+				root.innerHTML = `<div class="sp-panel">${__("Unable to load Supplier Portal. Please refresh or contact Procurement.")}</div>`;
+			},
 		});
 	}
 

@@ -255,11 +255,15 @@ def get_supplier_portal_data() -> dict:
 		pluck=True,
 	)
 
+	sq_meta = frappe.get_meta("Supplier Quotation")
+	has_sq_wf = sq_meta.has_field("workflow_state")
+
 	sq_by_rfq = {}
 	if rfq_names:
+		wf_col = ", sq.workflow_state" if has_sq_wf else ""
 		for row in frappe.db.sql(
-			"""
-			SELECT DISTINCT sqi.request_for_quotation, sq.name, sq.workflow_state, sq.status
+			f"""
+			SELECT DISTINCT sqi.request_for_quotation, sq.name, sq.status{wf_col}
 			FROM `tabSupplier Quotation Item` sqi
 			INNER JOIN `tabSupplier Quotation` sq ON sq.name = sqi.parent
 			WHERE sq.supplier = %s AND sq.docstatus < 2 AND sqi.request_for_quotation IN %s
@@ -281,25 +285,28 @@ def get_supplier_portal_data() -> dict:
 			linked_sq = sq_by_rfq.get(rfq.name)
 			rfq["commercial_proposal"] = linked_sq.name if linked_sq else None
 			rfq["proposal_state"] = (
-				_portal_proposal_stage(linked_sq.workflow_state, linked_sq.status) if linked_sq else None
+				_portal_proposal_stage(linked_sq.get("workflow_state"), linked_sq.status)
+				if linked_sq
+				else None
 			)
 			open_rfqs.append(rfq)
+
+	base_sq_fields = [
+		"name",
+		"company",
+		"transaction_date",
+		"valid_till",
+		"grand_total",
+		"currency",
+		"status",
+	]
+	optional_sq_fields = ["workflow_state", "custom_supplier_priority", "custom_technical_evaluation"]
+	sq_fields = base_sq_fields + [f for f in optional_sq_fields if sq_meta.has_field(f)]
 
 	commercial_proposals = frappe.get_all(
 		"Supplier Quotation",
 		filters={"supplier": supplier_name, "docstatus": ["<", 2]},
-		fields=[
-			"name",
-			"company",
-			"transaction_date",
-			"valid_till",
-			"grand_total",
-			"currency",
-			"workflow_state",
-			"status",
-			"custom_supplier_priority",
-			"custom_technical_evaluation",
-		],
+		fields=sq_fields,
 		order_by="modified desc",
 		limit=50,
 	)
@@ -496,14 +503,10 @@ def submit_rfq_quotation(
 			te.insert(ignore_permissions=True)
 			te_name = te.name
 
-			frappe.db.set_value(
-				"Supplier Quotation",
-				sq.name,
-				{
-					"custom_technical_evaluation": te.name,
-					"workflow_state": "Awaiting Technical Evaluation",
-				},
-			)
+			sq_updates = {"custom_technical_evaluation": te.name}
+			if frappe.get_meta("Supplier Quotation").has_field("workflow_state"):
+				sq_updates["workflow_state"] = "Awaiting Technical Evaluation"
+			frappe.db.set_value("Supplier Quotation", sq.name, sq_updates)
 	finally:
 		frappe.set_user(current_user)
 
@@ -739,24 +742,28 @@ def get_commercial_proposal_details(name: str) -> dict:
 		frappe.throw(_("Not permitted to view Proposal {0}.").format(name), frappe.PermissionError)
 
 	te = None
-	if sq.get("custom_technical_evaluation"):
+	te_meta = frappe.get_meta("Technical Evaluation") if frappe.db.exists("DocType", "Technical Evaluation") else None
+	if te_meta and sq.get("custom_technical_evaluation"):
+		te_fields = ["name", "docstatus", "technical_proposal", "technical_notes"]
+		if te_meta.has_field("workflow_state"):
+			te_fields.append("workflow_state")
 		te = frappe.db.get_value(
 			"Technical Evaluation",
 			sq.custom_technical_evaluation,
-			["name", "docstatus", "technical_proposal", "technical_notes", "workflow_state"],
+			te_fields,
 			as_dict=True,
 		)
 
 	supplier_updated = cint(sq.get("custom_supplier_updated"))
-	raw_stage = (sq.workflow_state or sq.status or "Draft").strip()
-	display_stage = _portal_proposal_stage(sq.workflow_state, sq.status)
+	raw_stage = (sq.get("workflow_state") or sq.status or "Draft").strip()
+	display_stage = _portal_proposal_stage(sq.get("workflow_state"), sq.status)
 	can_edit = (
 		sq.docstatus == 0
 		and raw_stage not in ("Draft", "Submitted", "Approved", "Rejected")
 		and not supplier_updated
 	)
 	can_edit_technical = can_edit and (
-		not te or (te.docstatus == 0 and (te.workflow_state or "") not in ("Approved", "Rejected"))
+		not te or (te.docstatus == 0 and (te.get("workflow_state") or "") not in ("Approved", "Rejected"))
 	)
 
 	return {
@@ -775,7 +782,7 @@ def get_commercial_proposal_details(name: str) -> dict:
 		"technical_evaluation": te.name if te else "",
 		"technical_proposal": (te.technical_proposal or "") if te else "",
 		"technical_notes": (te.technical_notes or "") if te else "",
-		"technical_status": (te.workflow_state or "") if te else "",
+		"technical_status": (te.get("workflow_state") or "") if te else "",
 		"items": [
 			{
 				"name": row.name,
@@ -808,7 +815,7 @@ def update_commercial_proposal(
 		frappe.throw(_("Not permitted to update Proposal {0}.").format(name), frappe.PermissionError)
 	if cint(sq.get("custom_supplier_updated")):
 		frappe.throw(_("This Proposal has already been updated once and can no longer be edited."))
-	raw_stage = (sq.workflow_state or sq.status or "Draft").strip()
+	raw_stage = (sq.get("workflow_state") or sq.status or "Draft").strip()
 	if sq.docstatus != 0 or raw_stage in ("Draft", "Submitted", "Approved", "Rejected"):
 		frappe.throw(_("Submitted, Approved, or Rejected Proposals cannot be edited."))
 
@@ -836,14 +843,26 @@ def update_commercial_proposal(
 		sq.save(ignore_permissions=True)
 
 		te_name = sq.get("custom_technical_evaluation")
-		if te_name and (technical_proposal is not None or technical_notes is not None):
+		te_meta_obj = (
+			frappe.get_meta("Technical Evaluation")
+			if frappe.db.exists("DocType", "Technical Evaluation")
+			else None
+		)
+		if te_name and te_meta_obj and (technical_proposal is not None or technical_notes is not None):
+			te_fields = ["docstatus"]
+			if te_meta_obj.has_field("workflow_state"):
+				te_fields.append("workflow_state")
 			te_meta = frappe.db.get_value(
 				"Technical Evaluation",
 				te_name,
-				["docstatus", "workflow_state"],
+				te_fields,
 				as_dict=True,
 			)
-			if te_meta and te_meta.docstatus == 0 and (te_meta.workflow_state or "") not in ("Approved", "Rejected"):
+			if (
+				te_meta
+				and te_meta.docstatus == 0
+				and (te_meta.get("workflow_state") or "") not in ("Approved", "Rejected")
+			):
 				te_updates = {}
 				if technical_proposal is not None:
 					te_updates["technical_proposal"] = technical_proposal or ""
@@ -861,14 +880,10 @@ def update_commercial_proposal(
 			te.technical_proposal = technical_proposal
 			te.technical_notes = technical_notes or ""
 			te.insert(ignore_permissions=True)
-			frappe.db.set_value(
-				"Supplier Quotation",
-				sq.name,
-				{
-					"custom_technical_evaluation": te.name,
-					"workflow_state": "Awaiting Technical Evaluation",
-				},
-			)
+			sq_updates = {"custom_technical_evaluation": te.name}
+			if frappe.get_meta("Supplier Quotation").has_field("workflow_state"):
+				sq_updates["workflow_state"] = "Awaiting Technical Evaluation"
+			frappe.db.set_value("Supplier Quotation", sq.name, sq_updates)
 	finally:
 		frappe.set_user(current_user)
 	return {"name": sq.name, "grand_total": flt(sq.grand_total)}
