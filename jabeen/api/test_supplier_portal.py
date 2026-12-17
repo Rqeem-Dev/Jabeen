@@ -110,18 +110,55 @@ class TestSupplierPortal(UnitTestCase):
 		prop_details = get_commercial_proposal_details(sub_res["commercial_proposal"])
 		self.assertEqual(len(prop_details["items"]), 1)
 		self.assertTrue(prop_details["can_edit"])
+		self.assertEqual(prop_details["technical_notes"], "Portal technical proposal")
 
 		upd_res = update_commercial_proposal(
 			name=sub_res["commercial_proposal"],
 			items=[{"item_name_row": prop_details["items"][0]["name"], "rate": 250}],
 			quotation_number="QT-SUP-UPD-001",
 			terms="Updated delivery terms",
+			technical_notes="Updated technical notes",
 		)
 		self.assertEqual(upd_res["grand_total"], 500.0)
 		self.assertEqual(
 			frappe.db.get_value("Supplier Quotation", sub_res["commercial_proposal"], "quotation_number"),
 			"QT-SUP-UPD-001",
 		)
+		self.assertEqual(
+			frappe.db.get_value("Technical Evaluation", sub_res["technical_evaluation"], "technical_notes"),
+			"Updated technical notes",
+		)
+
+		locked_details = get_commercial_proposal_details(sub_res["commercial_proposal"])
+		self.assertFalse(locked_details["can_edit"])
+		self.assertTrue(locked_details["supplier_updated"])
+		self.assertRaises(
+			frappe.ValidationError,
+			update_commercial_proposal,
+			name=sub_res["commercial_proposal"],
+			items=[{"item_name_row": prop_details["items"][0]["name"], "rate": 300}],
+		)
+
+		# Draft Supplier Quotation (submitted without technical proposal) shows as Submitted & is read-only
+		draft_sub = submit_rfq_quotation(
+			rfq_name=rfq.name,
+			items=[{"rfq_item_name": rfq_details["items"][0]["name"], "qty": 2, "rate": 120}],
+			quotation_number="QT-DRAFT-001",
+		)
+		draft_details = get_commercial_proposal_details(draft_sub["commercial_proposal"])
+		self.assertEqual(draft_details["display_stage"], "Submitted")
+		self.assertFalse(draft_details["can_edit"])
+		self.assertRaises(
+			frappe.ValidationError,
+			update_commercial_proposal,
+			name=draft_sub["commercial_proposal"],
+			items=[{"item_name_row": draft_details["items"][0]["name"], "rate": 150}],
+		)
+		portal_after = get_supplier_portal_data()
+		draft_row = next(
+			p for p in portal_after["commercial_proposals"] if p["name"] == draft_sub["commercial_proposal"]
+		)
+		self.assertEqual(draft_row["workflow_state"], "Submitted")
 
 	def test_onboarding_template_and_purchase_master_manager_activation(self):
 		suffix = frappe.generate_hash(length=6)

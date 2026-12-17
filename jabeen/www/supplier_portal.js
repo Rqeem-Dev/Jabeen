@@ -189,7 +189,7 @@ frappe.ready(() => {
 								<div class="sp-card-head">
 									<div class="sp-icon sp-icon-violet">${ICONS.proposal}</div>
 									<div>
-										<p class="sp-card-title">${__("Commercial Proposals")}</p>
+										<p class="sp-card-title">${__("Proposals")}</p>
 										<div class="sp-card-sub">${counts.commercial_proposals || 0} ${__("submitted")}</div>
 									</div>
 								</div>
@@ -294,7 +294,7 @@ frappe.ready(() => {
 					<div class="sp-panel">
 						<div class="sp-tabs">
 							${showRfqs ? `<button class="sp-tab ${state.activeTab === "rfqs" ? "active" : ""}" data-tab="rfqs">${__("Open RFQs")} (${counts.open_rfqs || 0})</button>` : ""}
-							${showProposals ? `<button class="sp-tab ${state.activeTab === "proposals" ? "active" : ""}" data-tab="proposals">${__("Commercial Proposals")} (${counts.commercial_proposals || 0})</button>` : ""}
+							${showProposals ? `<button class="sp-tab ${state.activeTab === "proposals" ? "active" : ""}" data-tab="proposals">${__("Proposals")} (${counts.commercial_proposals || 0})</button>` : ""}
 							${showOrders ? `<button class="sp-tab ${state.activeTab === "orders" ? "active" : ""}" data-tab="orders">${__("Purchase Orders")} (${counts.purchase_orders || 0})</button>` : ""}
 							${showInvoices ? `<button class="sp-tab ${state.activeTab === "invoices" ? "active" : ""}" data-tab="invoices">${__("Purchase Invoices")} (${counts.purchase_invoices || 0})</button>` : ""}
 						</div>
@@ -425,10 +425,10 @@ frappe.ready(() => {
 			},
 			proposals: {
 				rows: d.commercial_proposals || [],
-				emptyMsg: __("No Commercial Proposals submitted yet."),
+				emptyMsg: __("No Proposals submitted yet."),
 				getStatus: (p) => p.workflow_state || p.status || "Draft",
 				getSearchText: (p) => `${p.name} ${p.workflow_state || ""} ${p.status || ""}`,
-				headers: `<tr><th>${__("Commercial Proposal")}</th><th>${__("Date")}</th><th>${__("Valid Till")}</th><th>${__("Total")}</th><th>${__("Stage")}</th><th></th></tr>`,
+				headers: `<tr><th>${__("Proposal")}</th><th>${__("Date")}</th><th>${__("Valid Till")}</th><th>${__("Total")}</th><th>${__("Stage")}</th><th></th></tr>`,
 				renderRow: (p) => `
 					<tr>
 						<td><strong>${frappe.utils.escape_html(p.name)}</strong></td>
@@ -556,103 +556,212 @@ frappe.ready(() => {
 			callback(r) {
 				if (r.exc || !r.message) return;
 				const doc = r.message;
-				const itemsHtml = `
-					<div style="display:flex;justify-content:flex-start;flex-wrap:wrap;gap:16px;margin-bottom:12px;">
-						<div><strong>${__("Date")}:</strong> ${frappe.utils.escape_html(doc.transaction_date || "")}</div>
+				const readOnlyMetaHtml = !doc.can_edit
+					? `<div style="display:flex;justify-content:flex-start;flex-wrap:wrap;gap:16px;margin-bottom:10px;font-size:12.5px;">
+						<div><strong>${__("Quotation Number")}:</strong> ${frappe.utils.escape_html(doc.quotation_number || "-")}</div>
+						<div><strong>${__("Date")}:</strong> ${frappe.utils.escape_html(doc.transaction_date || "-")}</div>
 						<div><strong>${__("Valid Till")}:</strong> ${frappe.utils.escape_html(doc.valid_till || "-")}</div>
-					</div>
-					<div class="sp-rfq-items-wrap">
-						<table class="sp-table" style="margin:0;">
-							<thead><tr><th>${__("Item")}</th><th>${__("Qty")}</th><th>${__("UOM")}</th><th style="text-align:right;">${__("Rate")}</th><th style="text-align:right;">${__("Amount")}</th></tr></thead>
-							<tbody>
-								${(doc.items || [])
-									.map(
-										(it) => `<tr>
-											<td><strong>${frappe.utils.escape_html(it.item_code)}</strong><div class="sp-card-sub">${frappe.utils.escape_html(it.item_name || "")}</div></td>
-											<td>${it.qty}</td>
-											<td>${frappe.utils.escape_html(it.uom || "")}</td>
-											<td style="text-align:right;">${
-												doc.can_edit
-													? `<input type="number" min="0" step="0.01" class="sp-rate-input sp-prop-rate" data-item-row="${frappe.utils.escape_html(it.name)}" value="${flt(it.rate)}">`
-													: `${frappe.utils.escape_html(doc.currency)} ${flt(it.rate).toFixed(2)}`
-											}</td>
-											<td style="text-align:right;"><strong>${frappe.utils.escape_html(doc.currency)} ${flt(it.amount).toFixed(2)}</strong></td>
-										</tr>`,
-									)
-									.join("")}
-							</tbody>
-						</table>
-					</div>
-					<div style="text-align:right;font-size:14px;font-weight:700;margin-top:8px;">
-						${__("Grand Total")}: ${frappe.utils.escape_html(doc.currency)} ${flt(doc.grand_total).toFixed(2)}
+					</div>`
+					: "";
+
+				const techReadOnlyHtml = `
+					<div style="display:flex;flex-direction:column;gap:12px;font-size:13px;">
+						<div>
+							<div class="sp-kpi-label">${__("Technical Proposal Attachment")}</div>
+							${
+								doc.technical_proposal
+									? `<a href="${frappe.utils.escape_html(doc.technical_proposal)}" target="_blank" rel="noopener" class="sp-btn">${__("View Attachment")}</a>`
+									: `<span class="text-muted">${__("No attachment")}</span>`
+							}
+						</div>
+						<div>
+							<div class="sp-kpi-label">${__("Technical Notes")}</div>
+							<div style="padding:8px 10px;border:1px solid #e5e7eb;border-radius:8px;background:#f9fafb;white-space:pre-wrap;">${frappe.utils.escape_html(doc.technical_notes || "-")}</div>
+						</div>
 					</div>
 				`;
 
-				const fields = doc.can_edit
-					? [
-							{
-								fieldname: "quotation_number",
-								fieldtype: "Data",
-								label: __("Quotation Number"),
-								default: doc.quotation_number || "",
-							},
-							{ fieldname: "col_p", fieldtype: "Column Break" },
-							{
-								fieldname: "valid_till",
-								fieldtype: "Date",
-								label: __("Valid Till"),
-								default: doc.valid_till || "",
-							},
-							{ fieldname: "sec_p", fieldtype: "Section Break" },
-							{ fieldname: "details_html", fieldtype: "HTML", options: itemsHtml },
-							{
-								fieldname: "terms",
-								fieldtype: "Small Text",
-								label: __("Commercial Terms / Notes"),
-								default: doc.terms || "",
-							},
-						]
-					: [{ fieldname: "details_html", fieldtype: "HTML", options: itemsHtml }];
+				const backdrop = document.createElement("div");
+				backdrop.className = "sp-onb-backdrop";
+				backdrop.innerHTML = `
+					<div class="sp-onb-modal">
+						<div class="sp-onb-header">
+							<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+								<strong style="font-size:15px;">${__("Proposal — {0}", [frappe.utils.escape_html(doc.name)])}</strong>
+								${doc.supplier_updated ? statusBadge(__("Updated")) : ""}
+							</div>
+							<button type="button" class="sp-btn" id="sp-view-prop-x">✕</button>
+						</div>
+						<div class="sp-onb-tabs">
+							<button type="button" class="sp-onb-tab is-current" data-vprop-tab="commercial">${__("Commercial")}</button>
+							<button type="button" class="sp-onb-tab" data-vprop-tab="technical">${__("Technical")}</button>
+						</div>
+						<div class="sp-onb-body">
+							<div id="sp-vprop-pane-commercial">
+								${doc.can_edit ? `<div class="sp-onb-grid" id="sp-vprop-comm-fields" style="margin-bottom:10px;"></div>` : readOnlyMetaHtml}
+								<div class="sp-rfq-items-wrap">
+									<table class="sp-table" style="margin:0;">
+										<thead><tr><th>${__("Item")}</th><th>${__("Qty")}</th><th>${__("UOM")}</th><th style="text-align:right;">${__("Rate")}</th><th style="text-align:right;">${__("Amount")}</th></tr></thead>
+										<tbody>
+											${(doc.items || [])
+												.map(
+													(it) => `<tr>
+														<td><strong>${frappe.utils.escape_html(it.item_code)}</strong><div class="sp-card-sub">${frappe.utils.escape_html(it.item_name || "")}</div></td>
+														<td>${it.qty}</td>
+														<td>${frappe.utils.escape_html(it.uom || "")}</td>
+														<td style="text-align:right;">${
+															doc.can_edit
+																? `<input type="number" min="0" step="0.01" class="sp-rate-input sp-prop-rate" data-item-row="${frappe.utils.escape_html(it.name)}" value="${flt(it.rate)}">`
+																: `${frappe.utils.escape_html(doc.currency)} ${flt(it.rate).toFixed(2)}`
+														}</td>
+														<td style="text-align:right;"><strong>${frappe.utils.escape_html(doc.currency)} ${flt(it.amount).toFixed(2)}</strong></td>
+													</tr>`,
+												)
+												.join("")}
+										</tbody>
+									</table>
+								</div>
+								<div style="text-align:right;font-size:14px;font-weight:700;margin-top:8px;">
+									${__("Grand Total")}: ${frappe.utils.escape_html(doc.currency)} ${flt(doc.grand_total).toFixed(2)}
+								</div>
+								${
+									doc.can_edit
+										? `<div id="sp-vprop-comm-terms" style="margin-top:10px;"></div>`
+										: doc.terms
+											? `<div style="margin-top:10px;"><div class="sp-kpi-label">${__("Commercial Terms / Notes")}</div><div style="padding:8px 10px;border:1px solid #e5e7eb;border-radius:8px;background:#f9fafb;font-size:12.5px;white-space:pre-wrap;">${frappe.utils.escape_html(doc.terms)}</div></div>`
+											: ""
+								}
+							</div>
+							<div id="sp-vprop-pane-technical" style="display:none;">
+								${doc.can_edit_technical ? `<div class="sp-onb-grid" id="sp-vprop-tech-fields"></div>` : techReadOnlyHtml}
+							</div>
+						</div>
+						<div class="sp-onb-footer">
+							<button type="button" class="sp-btn" id="sp-vprop-close">${__("Close")}</button>
+							<button type="button" class="sp-btn" id="sp-vprop-switch">${__("Next: Technical")}</button>
+							${doc.can_edit ? `<button type="button" class="sp-btn sp-btn-primary" id="sp-vprop-save">${__("Update Proposal")}</button>` : ""}
+						</div>
+					</div>
+				`;
+				document.body.appendChild(backdrop);
 
-				const d = new frappe.ui.Dialog({
-					title: __("Commercial Proposal — {0}", [doc.name]),
-					size: "large",
-					fields,
-					primary_action_label: doc.can_edit ? __("Update Proposal") : __("Close"),
-					primary_action(values) {
-						if (!doc.can_edit) {
-							d.hide();
-							return;
-						}
-						const items = Array.from(
-							d.$wrapper[0].querySelectorAll(".sp-prop-rate"),
-						).map((inp) => ({
-							item_name_row: inp.dataset.itemRow,
-							rate: flt(inp.value),
-						}));
+				const makeCtrl = (parent, df) => {
+					const cell = document.createElement("div");
+					parent.appendChild(cell);
+					const ctrl = frappe.ui.form.make_control({
+						df,
+						parent: cell,
+						render_input: true,
+					});
+					if (df.default !== undefined) ctrl.set_value(df.default);
+					ctrl.refresh();
+					return ctrl;
+				};
+
+				const ctrls = {};
+				if (doc.can_edit) {
+					const commFieldsEl = backdrop.querySelector("#sp-vprop-comm-fields");
+					const commTermsEl = backdrop.querySelector("#sp-vprop-comm-terms");
+					ctrls.quotation_number = makeCtrl(commFieldsEl, {
+						fieldname: "quotation_number",
+						fieldtype: "Data",
+						label: __("Quotation Number"),
+						default: doc.quotation_number || "",
+					});
+					ctrls.valid_till = makeCtrl(commFieldsEl, {
+						fieldname: "valid_till",
+						fieldtype: "Date",
+						label: __("Valid Till"),
+						default: doc.valid_till || "",
+					});
+					ctrls.terms = makeCtrl(commTermsEl, {
+						fieldname: "terms",
+						fieldtype: "Small Text",
+						label: __("Commercial Terms / Notes"),
+						default: doc.terms || "",
+					});
+				}
+				if (doc.can_edit_technical) {
+					const techFieldsEl = backdrop.querySelector("#sp-vprop-tech-fields");
+					ctrls.technical_proposal = makeCtrl(techFieldsEl, {
+						fieldname: "technical_proposal",
+						fieldtype: "Attach",
+						label: __("Technical Proposal Attachment"),
+						default: doc.technical_proposal || "",
+					});
+					ctrls.technical_notes = makeCtrl(techFieldsEl, {
+						fieldname: "technical_notes",
+						fieldtype: "Small Text",
+						label: __("Technical Notes"),
+						default: doc.technical_notes || "",
+					});
+				}
+
+				let activeTab = "commercial";
+				const switchTab = (tab) => {
+					activeTab = tab;
+					backdrop.querySelectorAll("[data-vprop-tab]").forEach((btn) => {
+						btn.classList.toggle("is-current", btn.dataset.vpropTab === tab);
+					});
+					backdrop.querySelector("#sp-vprop-pane-commercial").style.display =
+						tab === "commercial" ? "block" : "none";
+					backdrop.querySelector("#sp-vprop-pane-technical").style.display =
+						tab === "technical" ? "block" : "none";
+					backdrop.querySelector("#sp-vprop-switch").textContent =
+						tab === "commercial" ? __("Next: Technical") : __("Back: Commercial");
+				};
+
+				backdrop.querySelectorAll("[data-vprop-tab]").forEach((btn) => {
+					btn.onclick = () => switchTab(btn.dataset.vpropTab);
+				});
+				backdrop.querySelector("#sp-vprop-switch").onclick = () => {
+					switchTab(activeTab === "commercial" ? "technical" : "commercial");
+				};
+
+				const close = () => backdrop.remove();
+				backdrop.querySelector("#sp-view-prop-x").onclick = close;
+				backdrop.querySelector("#sp-vprop-close").onclick = close;
+				backdrop.onclick = (e) => {
+					if (e.target === backdrop) close();
+				};
+
+				const saveBtn = backdrop.querySelector("#sp-vprop-save");
+				if (saveBtn) {
+					saveBtn.onclick = () => {
+						const items = Array.from(backdrop.querySelectorAll(".sp-prop-rate")).map(
+							(inp) => ({
+								item_name_row: inp.dataset.itemRow,
+								rate: flt(inp.value),
+							}),
+						);
 						frappe.call({
 							method: "jabeen.api.supplier_portal.update_commercial_proposal",
 							args: {
 								name: doc.name,
 								items,
-								quotation_number: values.quotation_number || "",
-								valid_till: values.valid_till || null,
-								terms: values.terms || "",
+								quotation_number: ctrls.quotation_number?.get_value() || "",
+								valid_till: ctrls.valid_till?.get_value() || null,
+								terms: ctrls.terms?.get_value() || "",
+								technical_proposal: doc.can_edit_technical
+									? ctrls.technical_proposal?.get_value() || ""
+									: null,
+								technical_notes: doc.can_edit_technical
+									? ctrls.technical_notes?.get_value() || ""
+									: null,
 							},
 							freeze: true,
 							callback(res) {
 								if (res.exc) return;
-								d.hide();
+								close();
 								frappe.show_alert({
-									message: __("Commercial Proposal updated."),
+									message: __("Proposal updated."),
 									indicator: "green",
 								});
 								loadPortal();
 							},
 						});
-					},
-				});
-				d.show();
+					};
+				}
 			},
 		});
 	}

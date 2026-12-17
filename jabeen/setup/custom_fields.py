@@ -450,6 +450,16 @@ APP_OWNED_CUSTOM_FIELDS: dict[str, list[dict]] = {
 			"read_only": 1,
 			"module": APP_MODULE,
 		},
+		{
+			"fieldname": "custom_supplier_updated",
+			"fieldtype": "Check",
+			"label": "Supplier Updated",
+			"default": "0",
+			"insert_after": "custom_commercial_evaluators",
+			"read_only": 1,
+			"no_copy": 1,
+			"module": APP_MODULE,
+		},
 	],
 	"Supplier": [
 		{
