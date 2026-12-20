@@ -267,7 +267,7 @@ APP_OWNED_CUSTOM_FIELDS: dict[str, list[dict]] = {
 		{
 			"fieldname": "custom_police_verification",
 			"fieldtype": "Attach",
-			"label": "Police Verification",
+			"label": "Criminal Record Verification",
 			"insert_after": "custom_medical_verification",
 			"allow_on_submit": 1,
 			"mandatory_depends_on": "eval:doc.status=='Accepted'",

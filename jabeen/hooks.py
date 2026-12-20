@@ -27,6 +27,7 @@ doctype_js = {
 	"Supplier Quotation": "public/js/supplier_quotation.js",
 	"Technical Evaluation": "public/js/technical_evaluation.js",
 	"Supplier": "public/js/supplier.js",
+	"Employee Advance": "public/js/employee_advance.js",
 }
 
 doctype_list_js = {
@@ -143,6 +144,9 @@ doc_events = {
 	},
 	"Notification Log": {
 		"after_insert": "jabeen.api.ess.send_ess_push_notification",
+	},
+	"Employee Advance": {
+		"validate": "jabeen.services.employee_advance_manager.validate_employee_advance",
 	},
 }
 

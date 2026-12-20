@@ -53,7 +53,13 @@ def _get_team_approvals(emp_id: str | None) -> list[dict]:
 		return []
 
 	allowed_dts = {dt for dt, _, _ in ESS_REQUEST_DOCTYPES if frappe.db.exists("DocType", dt)}
+	if not allowed_dts:
+		return []
+
+	wf_map = {dt: get_workflow_name(dt) for dt in allowed_dts}
+	dt_meta_map = {dt: (sf, df) for dt, sf, df in ESS_REQUEST_DOCTYPES}
 	candidates: dict[tuple[str, str], dict] = {}
+	todo_names_by_dt: dict[str, list[str]] = {}
 
 	# 1. Open ToDo assignments for the logged-in user (standard Workflow/HR assignments)
 	todos = frappe.get_all(
@@ -68,10 +74,13 @@ def _get_team_approvals(emp_id: str | None) -> list[dict]:
 	)
 	for t in todos:
 		if t.reference_type and t.reference_name:
-			candidates[(t.reference_type, t.reference_name)] = {
-				"doctype": t.reference_type,
-				"name": t.reference_name,
-			}
+			todo_names_by_dt.setdefault(t.reference_type, []).append(t.reference_name)
+
+	# Batch-fetch ToDo-referenced docs instead of N+1 get_doc calls
+	for dt, names in todo_names_by_dt.items():
+		sf, df = dt_meta_map[dt]
+		for row in _fetch_ess_candidates(dt, {"name": ["in", list(dict.fromkeys(names))], "docstatus": ["<", 2]}, sf, df, wf_map[dt], limit=20):
+			candidates[(dt, row["name"])] = row
 
 	# 2. Direct reports' pending requests
 	reportees = (
@@ -80,43 +89,28 @@ def _get_team_approvals(emp_id: str | None) -> list[dict]:
 		else []
 	)
 	if reportees:
-		for dt, status_field, date_field in ESS_REQUEST_DOCTYPES:
+		for dt, sf, df in ESS_REQUEST_DOCTYPES:
 			if dt not in allowed_dts:
 				continue
-			meta = frappe.get_meta(dt)
-			fields = ["name", "employee", "employee_name", "creation", "modified"]
-			if meta.has_field("workflow_state"):
-				fields.append("workflow_state")
-			if meta.has_field(status_field) and status_field != "workflow_state":
-				fields.append(f"{status_field} as status_label")
-			if meta.has_field(date_field):
-				fields.append(f"{date_field} as ref_date")
-
 			filters: dict = {"employee": ["in", reportees], "docstatus": ["<", 2]}
-			if dt == "Leave Application" and not get_workflow_name(dt):
+			if dt == "Leave Application" and not wf_map[dt]:
 				filters["status"] = "Open"
-			elif not get_workflow_name(dt):
+			elif not wf_map[dt]:
 				filters["docstatus"] = 0
 
-			for row in frappe.get_all(dt, filters=filters, fields=fields, order_by="modified desc", limit=10):
-				key = (dt, row.name)
-				if key not in candidates:
-					candidates[key] = {
-						"doctype": dt,
-						"name": row.name,
-						"employee": row.get("employee"),
-						"employee_name": row.get("employee_name"),
-						"status": _resolve_doc_status(row, status_field),
-						"ref_date": str(row.get("ref_date") or ""),
-						"modified": str(row.modified),
-					}
+			for row in _fetch_ess_candidates(dt, filters, sf, df, wf_map[dt], limit=10):
+				candidates.setdefault((dt, row["name"]), row)
 
-	# Hydrate ToDo-only candidates and filter to items user can read/act on
 	approvals: list[dict] = []
-	dt_meta_map = {dt: (sf, df) for dt, sf, df in ESS_REQUEST_DOCTYPES}
-	for (dt, name), _item in candidates.items():
-		if not frappe.db.exists(dt, name):
+	for (dt, name), row in candidates.items():
+		has_wf = bool(wf_map.get(dt))
+		if not has_wf:
+			if not frappe.has_permission(dt, "read", name):
+				continue
+			row["actions"] = []
+			approvals.append(row)
 			continue
+
 		try:
 			doc = frappe.get_doc(dt, name)
 		except Exception:
@@ -124,30 +118,44 @@ def _get_team_approvals(emp_id: str | None) -> list[dict]:
 		if doc.docstatus == 2 or not doc.has_permission("read"):
 			continue
 
-		sf, df = dt_meta_map[dt]
-		has_wf = bool(get_workflow_name(dt))
-		transitions = get_transitions(doc) if has_wf else []
-		# If workflow is active, only show in Team Approvals when user has an available transition
-		if has_wf and not transitions:
+		transitions = get_transitions(doc)
+		if not transitions:
 			continue
 
-		approvals.append(
-			{
-				"doctype": dt,
-				"name": doc.name,
-				"employee": getattr(doc, "employee", None),
-				"employee_name": getattr(doc, "employee_name", None) or getattr(doc, "employee", ""),
-				"status": getattr(doc, "workflow_state", None)
-				or getattr(doc, sf if sf != "docstatus" else "status", None)
-				or ("Submitted" if doc.docstatus == 1 else "Draft"),
-				"ref_date": str(getattr(doc, df, "") or ""),
-				"modified": str(doc.modified),
-				"actions": [t.get("action") for t in transitions],
-			}
-		)
+		row["actions"] = [t.get("action") for t in transitions]
+		approvals.append(row)
 
 	approvals.sort(key=lambda r: r.get("modified", ""), reverse=True)
 	return approvals[:12]
+
+
+def _fetch_ess_candidates(
+	dt: str, filters: dict, status_field: str, date_field: str, has_wf: str | None, limit: int
+) -> list[dict]:
+	meta = frappe.get_meta(dt)
+	fields = ["name", "employee", "employee_name", "modified", "docstatus"]
+	if meta.has_field("workflow_state"):
+		fields.append("workflow_state")
+	if meta.has_field(status_field) and status_field not in ("workflow_state", "docstatus"):
+		fields.append(f"{status_field} as status_label")
+	if meta.has_field(date_field):
+		fields.append(f"{date_field} as ref_date")
+
+	rows = frappe.get_all(dt, filters=filters, fields=fields, order_by="modified desc", limit=limit)
+	out = []
+	for row in rows:
+		out.append(
+			{
+				"doctype": dt,
+				"name": row.name,
+				"employee": row.get("employee"),
+				"employee_name": row.get("employee_name") or row.get("employee") or "",
+				"status": _resolve_doc_status(row, status_field),
+				"ref_date": str(row.get("ref_date") or ""),
+				"modified": str(row.modified),
+			}
+		)
+	return out
 
 
 @frappe.whitelist()
@@ -385,11 +393,34 @@ def save_ess_card_order(order: str | list[str]) -> list[str]:
 
 
 def send_ess_push_notification(doc, method: str | None = None) -> None:
-	"""Forward ESS Notification Log entries to mobile PWA push notifications when relay is enabled."""
+	"""Enqueue ESS Notification Log push delivery after commit so requests never block on HTTP I/O."""
 	allowed_dts = {dt for dt, _, _ in ESS_REQUEST_DOCTYPES} | {"Employee Checkin"}
 	if getattr(doc, "document_type", None) not in allowed_dts or not getattr(doc, "for_user", None):
 		return
 
+	frappe.enqueue(
+		"jabeen.api.ess._deliver_ess_push_notification",
+		queue="short",
+		enqueue_after_commit=not frappe.flags.in_test,
+		now=bool(frappe.flags.in_test),
+		notification_name=doc.name,
+		for_user=doc.for_user,
+		document_type=doc.document_type,
+		document_name=getattr(doc, "document_name", None),
+		subject=getattr(doc, "subject", None),
+		email_content=getattr(doc, "email_content", None),
+	)
+
+
+def _deliver_ess_push_notification(
+	notification_name: str,
+	for_user: str,
+	document_type: str,
+	document_name: str | None = None,
+	subject: str | None = None,
+	email_content: str | None = None,
+) -> None:
+	"""Deliver an ESS PWA push notification from a background worker."""
 	try:
 		from frappe.push_notification import PushNotification
 
@@ -397,16 +428,16 @@ def send_ess_push_notification(doc, method: str | None = None) -> None:
 		if not push.is_enabled():
 			return
 
-		title = frappe.utils.strip_html(getattr(doc, "subject", None) or doc.document_type)
-		body = frappe.utils.strip_html(getattr(doc, "email_content", None) or title)
+		title = frappe.utils.strip_html(subject or document_type)
+		body = frappe.utils.strip_html(email_content or title)
 		base_url = frappe.utils.get_url()
 		link = f"{base_url}/desk/ess-dashboard"
-		if getattr(doc, "document_name", None):
-			slug = frappe.scrub(doc.document_type).replace("_", "-")
-			link = f"{base_url}/desk/{slug}/{doc.document_name}"
+		if document_name:
+			slug = frappe.scrub(document_type).replace("_", "-")
+			link = f"{base_url}/desk/{slug}/{document_name}"
 
 		push.send_notification_to_user(
-			doc.for_user,
+			for_user,
 			title,
 			body,
 			link=link,
@@ -415,4 +446,4 @@ def send_ess_push_notification(doc, method: str | None = None) -> None:
 	except ImportError:
 		pass
 	except Exception:
-		frappe.log_error(frappe.get_traceback(), f"ESS Push Notification failed for {doc.name}")
+		frappe.log_error(frappe.get_traceback(), f"ESS Push Notification failed for {notification_name}")

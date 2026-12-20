@@ -112,6 +112,28 @@ def _get_default_bank_account(supplier: str) -> dict:
 	) or {}
 
 
+def _get_portal_master_lists() -> tuple[list[str], list[str], list[str]]:
+	"""Return cached (banks, countries, saudi_cities) to avoid querying 400+ rows per portal refresh."""
+	cache_key = "jabeen_supplier_portal_masters"
+	cached = frappe.cache.get_value(cache_key)
+	if isinstance(cached, dict):
+		return (
+			cached.get("banks") or [],
+			cached.get("countries") or [],
+			cached.get("saudi_cities") or [],
+		)
+
+	banks = frappe.get_all("Bank", pluck="name", order_by="name asc", limit=100)
+	countries = frappe.get_all("Country", pluck="name", order_by="name asc", limit=300)
+	saudi_cities = _get_saudi_cities()
+	frappe.cache.set_value(
+		cache_key,
+		{"banks": banks, "countries": countries, "saudi_cities": saudi_cities},
+		expires_in_sec=3600,
+	)
+	return banks, countries, saudi_cities
+
+
 def _get_saudi_cities() -> list[str]:
 	try:
 		from zatca_integration.saudi_arabia_electronic_invoicing.saudi_national_address import city_options
@@ -358,6 +380,8 @@ def get_supplier_portal_data() -> dict:
 		or "SAR"
 	)
 
+	banks, countries, saudi_cities = _get_portal_master_lists()
+
 	return {
 		"supplier": {
 			"name": supplier_doc.name,
@@ -374,9 +398,9 @@ def get_supplier_portal_data() -> dict:
 		"address": address,
 		"bank_account": bank_account,
 		"onboarding": onboarding,
-		"banks": frappe.get_all("Bank", pluck="name", order_by="name asc", limit=100),
-		"countries": frappe.get_all("Country", pluck="name", order_by="name asc", limit=300),
-		"saudi_cities": _get_saudi_cities(),
+		"banks": banks,
+		"countries": countries,
+		"saudi_cities": saudi_cities,
 		"open_rfqs": open_rfqs,
 		"commercial_proposals": commercial_proposals,
 		"purchase_orders": purchase_orders,

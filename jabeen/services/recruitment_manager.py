@@ -43,7 +43,7 @@ def validate_job_applicant(doc, method: str | None = None) -> None:
 
 
 def validate_job_offer_prerequisites(doc, method: str | None = None) -> None:
-	"""Require Expected Joining Date, Medical Verification, and Police Verification before Accepted."""
+	"""Require Expected Joining Date, Medical Verification, and Criminal Record Verification before Accepted."""
 	if getattr(doc, "status", None) != "Accepted":
 		return
 
@@ -58,7 +58,7 @@ def validate_job_offer_prerequisites(doc, method: str | None = None) -> None:
 	if not getattr(doc, "custom_medical_verification", None):
 		missing.append(_("Medical Verification"))
 	if not getattr(doc, "custom_police_verification", None):
-		missing.append(_("Police Verification"))
+		missing.append(_("Criminal Record Verification"))
 
 	if missing:
 		frappe.throw(

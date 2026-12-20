@@ -40,6 +40,7 @@ def after_install():
 	configure_job_application_web_form()
 	seed_employee_types_and_levels()
 	ensure_supplier_quotation_field_order()
+	ensure_employee_advance_field_order()
 
 
 def after_migrate():
@@ -58,6 +59,7 @@ def after_migrate():
 	configure_job_application_web_form()
 	seed_employee_types_and_levels()
 	ensure_supplier_quotation_field_order()
+	ensure_employee_advance_field_order()
 
 
 def migrate_legacy_service_types_and_settings():
@@ -129,6 +131,7 @@ def cleanup_obsolete_metadata():
 		(ps["doc_type"], ps.get("field_name"), ps["property"]) for ps in APP_OWNED_PROPERTY_SETTERS
 	}
 	expected_ps.add(("Supplier Quotation", None, "field_order"))
+	expected_ps.add(("Employee Advance", None, "field_order"))
 	for ps in frappe.get_all(
 		"Property Setter",
 		filters={"module": APP_MODULE},
@@ -334,7 +337,7 @@ def seed_cities():
 	import json
 	import os
 
-	if not frappe.db.exists("DocType", "City"):
+	if not frappe.db.exists("DocType", "City") or frappe.db.count("City") > 0:
 		return
 
 	data_path = os.path.join(os.path.dirname(__file__), "data", "cities.json")
@@ -569,3 +572,56 @@ def ensure_supplier_quotation_field_order():
 			}
 		).insert(ignore_permissions=True)
 	frappe.clear_cache(doctype="Supplier Quotation")
+
+
+def ensure_employee_advance_field_order():
+	"""Move currency_section into More Info and keep Connections at the far right end."""
+	import json
+
+	if not frappe.db.exists("DocType", "Employee Advance"):
+		return
+
+	meta = frappe.get_meta("Employee Advance", cached=False)
+	if not meta.has_field("currency_section") or not meta.has_field("custom_more_info_tab"):
+		return
+
+	order = [f.fieldname for f in meta.fields if f.fieldname]
+	field_types = {f.fieldname: f.fieldtype for f in meta.fields if f.fieldname}
+
+	start_idx = order.index("currency_section")
+	currency_block = [order[start_idx]]
+	for fname in order[start_idx + 1 :]:
+		if field_types.get(fname) in ("Section Break", "Tab Break"):
+			break
+		currency_block.append(fname)
+
+	trailing_tabs = [f for f in ("connections_tab", "custom_connections_tab") if f in order]
+	new_order = [f for f in order if f not in currency_block and f not in trailing_tabs]
+
+	if "more_info_section" in new_order:
+		insert_idx = new_order.index("more_info_section")
+	else:
+		insert_idx = new_order.index("custom_more_info_tab") + 1
+
+	new_order = new_order[:insert_idx] + currency_block + new_order[insert_idx:] + trailing_tabs
+
+	serialized = json.dumps(new_order)
+	ps_name = frappe.db.get_value(
+		"Property Setter", {"doc_type": "Employee Advance", "property": "field_order"}
+	)
+	if ps_name:
+		if frappe.db.get_value("Property Setter", ps_name, "value") != serialized:
+			frappe.db.set_value("Property Setter", ps_name, "value", serialized)
+	else:
+		frappe.get_doc(
+			{
+				"doctype": "Property Setter",
+				"doctype_or_field": "DocType",
+				"doc_type": "Employee Advance",
+				"property": "field_order",
+				"property_type": "Data",
+				"value": serialized,
+				"module": APP_MODULE,
+			}
+		).insert(ignore_permissions=True)
+	frappe.clear_cache(doctype="Employee Advance")

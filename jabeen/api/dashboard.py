@@ -47,16 +47,15 @@ def get_service_dashboard_data(
 	if providing_company:
 		query = query.where(sr.providing_company == providing_company)
 
-	all_period_rows = query.run(as_dict=True)
+	from jabeen.overrides.permissions import _get_user_companies
 
-	from jabeen.overrides.permissions import get_service_request_permission_query_conditions
-
-	perm_sql = get_service_request_permission_query_conditions()
-	if perm_sql:
-		permitted = set(
-			frappe.get_list("Service Request", filters={"docstatus": 1}, pluck="name", limit_page_length=0)
+	user_companies = _get_user_companies(frappe.session.user)
+	if user_companies:
+		query = query.where(
+			(sr.requesting_company.isin(user_companies)) | (sr.providing_company.isin(user_companies))
 		)
-		all_period_rows = [r for r in all_period_rows if r.name in permitted]
+
+	all_period_rows = query.run(as_dict=True)
 
 	# Compute per-Service-Type counts before filtering by service_type tab
 	service_types = frappe.get_all("Service Type", filters={"is_active": 1}, pluck="name", order_by="name asc")

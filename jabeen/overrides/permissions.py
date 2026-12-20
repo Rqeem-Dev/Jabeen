@@ -59,8 +59,20 @@ PR_MANAGER_ROLES = {
 }
 
 
+def _assigned_todo_exists_sql(table_alias: str, reference_type: str, user: str) -> str:
+	escaped_user = frappe.db.escape(user)
+	escaped_ref_type = frappe.db.escape(reference_type)
+	return (
+		f"EXISTS (SELECT 1 FROM `tabToDo` td "
+		f"WHERE td.reference_type = {escaped_ref_type} "
+		f"AND td.reference_name = {table_alias}.`name` "
+		f"AND td.allocated_to = {escaped_user} "
+		f"AND td.status != 'Cancelled')"
+	)
+
+
 def get_material_request_permission_query_conditions(user: str | None = None) -> str:
-	"""Restrict Buyer-role users to Purchase Material Requests assigned to them via standard _assign."""
+	"""Restrict Buyer-role users to Purchase Material Requests assigned to them via standard ToDo/_assign."""
 	user = user or frappe.session.user
 	if not user or user == "Administrator":
 		return ""
@@ -71,10 +83,10 @@ def get_material_request_permission_query_conditions(user: str | None = None) ->
 
 	if "Buyer" in roles:
 		escaped_user = frappe.db.escape(user)
-		escaped_like = frappe.db.escape(f'%"{user}"%')
+		assigned_sql = _assigned_todo_exists_sql("`tabMaterial Request`", "Material Request", user)
 		return (
 			f"(`tabMaterial Request`.`material_request_type` != 'Purchase' "
-			f"or COALESCE(`tabMaterial Request`.`_assign`, '') LIKE {escaped_like} "
+			f"or {assigned_sql} "
 			f"or `tabMaterial Request`.`owner` = {escaped_user})"
 		)
 
@@ -123,6 +135,14 @@ def _get_user_companies(user: str) -> list[str]:
 EVAL_FULL_ACCESS_ROLES = {"System Manager", "Purchase Manager"}
 
 
+def _get_user_groups(user: str) -> list[str]:
+	return frappe.get_all(
+		"User Group Member",
+		filters={"user": user, "parenttype": "User Group"},
+		pluck="parent",
+	)
+
+
 def _user_in_assigned_or_group_sql(
 	table_alias: str,
 	parenttype: str,
@@ -133,14 +153,17 @@ def _user_in_assigned_or_group_sql(
 	escaped_user = frappe.db.escape(user)
 	escaped_parenttype = frappe.db.escape(parenttype)
 	escaped_parentfield = frappe.db.escape(child_parentfield)
-	return (
-		f"(EXISTS (SELECT 1 FROM `tabEvaluation Assigned User` eau "
+	assigned_exists = (
+		f"EXISTS (SELECT 1 FROM `tabEvaluation Assigned User` eau "
 		f"WHERE eau.parent = {table_alias}.`name` AND eau.parenttype = {escaped_parenttype} "
-		f"AND eau.parentfield = {escaped_parentfield} AND eau.user = {escaped_user}) "
-		f"OR EXISTS (SELECT 1 FROM `tabUser Group Member` ugm "
-		f"WHERE ugm.parent = {table_alias}.`{group_field}` AND ugm.parenttype = 'User Group' "
-		f"AND ugm.user = {escaped_user}))"
+		f"AND eau.parentfield = {escaped_parentfield} AND eau.user = {escaped_user})"
 	)
+	user_groups = _get_user_groups(user)
+	if not user_groups:
+		return assigned_exists
+
+	escaped_groups = ", ".join(frappe.db.escape(g) for g in user_groups)
+	return f"({assigned_exists} OR {table_alias}.`{group_field}` IN ({escaped_groups}))"
 
 
 def get_rfq_permission_query_conditions(user: str | None = None) -> str:
@@ -150,8 +173,8 @@ def get_rfq_permission_query_conditions(user: str | None = None) -> str:
 	if set(frappe.get_roles(user)) & EVAL_FULL_ACCESS_ROLES:
 		return ""
 	escaped_user = frappe.db.escape(user)
-	escaped_like = frappe.db.escape(f'%"{user}"%')
-	return f"(`tabRequest for Quotation`.`owner` = {escaped_user} or COALESCE(`tabRequest for Quotation`.`_assign`, '') LIKE {escaped_like})"
+	assigned_sql = _assigned_todo_exists_sql("`tabRequest for Quotation`", "Request for Quotation", user)
+	return f"(`tabRequest for Quotation`.`owner` = {escaped_user} or {assigned_sql})"
 
 
 def has_rfq_permission(doc, ptype="read", user=None) -> bool:
