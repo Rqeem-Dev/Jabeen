@@ -655,7 +655,7 @@ def seed_sport_club_masters():
 					"doctype": "Sport Club Branch",
 					"club_name": club_name,
 					"branch_name": branch_name,
-					"membership_type": "Employee / موظف",
+					"membership_type": "Employee",
 					"duration_months": 12,
 					"subscription_value": value,
 					"is_active": 1,
