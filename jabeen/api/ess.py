@@ -15,6 +15,7 @@ DEFAULT_CARD_ORDER = [
 	"overtime_request",
 	"business_trip",
 	"employee_advance",
+	"sport_club_subscription",
 ]
 
 ESS_REQUEST_DOCTYPES = (
@@ -23,6 +24,7 @@ ESS_REQUEST_DOCTYPES = (
 	("Overtime Request", "workflow_state", "posting_date"),
 	("Business Trip", "workflow_state", "posting_date"),
 	("Employee Advance", "status", "posting_date"),
+	("Sport Club Subscription", "workflow_state", "subscription_start_date"),
 )
 
 
@@ -222,6 +224,11 @@ def get_ess_dashboard_data() -> dict:
 		if frappe.db.exists("DocType", "Business Trip")
 		else 0,
 		"employee_advance": frappe.db.count("Employee Advance", {"employee": emp_id, "docstatus": 0}),
+		"sport_club_subscription": frappe.db.count(
+			"Sport Club Subscription", {"employee": emp_id, "docstatus": 0}
+		)
+		if frappe.db.exists("DocType", "Sport Club Subscription")
+		else 0,
 	}
 
 	my_requests: list[dict] = []
@@ -295,6 +302,9 @@ def get_ess_request_details(doctype: str, name: str) -> dict:
 		("total_overtime_hours", _("Overtime Hours")),
 		("total_estimated_cost", _("Estimated Cost")),
 		("advance_amount", _("Advance Amount")),
+		("club_branch", _("Club Branch")),
+		("subscription_value", _("Subscription Value")),
+		("monthly_deduction", _("Monthly Deduction")),
 		("reason", _("Reason")),
 		("description", _("Description")),
 		("purpose", _("Purpose")),

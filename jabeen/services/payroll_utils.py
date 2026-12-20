@@ -160,3 +160,52 @@ def on_journal_entry_status_event(doc, method=None):
 	}
 	for pe_name in pe_names:
 		sync_payroll_entry_status(pe_name)
+
+
+def sync_sport_club_installments_from_salary_slip(doc, method=None):
+	"""Update Sport Club Installment status & parent payment summary when a Salary Slip submits/cancels."""
+	if not frappe.db.exists("DocType", "Sport Club Subscription"):
+		return
+
+	add_sal_names = [
+		row.additional_salary
+		for row in (doc.get("deductions") or [])
+		if getattr(row, "additional_salary", None)
+	]
+	if not add_sal_names:
+		return
+
+	installments = frappe.get_all(
+		"Sport Club Installment",
+		filters={"additional_salary": ["in", list(set(add_sal_names))]},
+		fields=["name", "parent", "due_date"],
+	)
+	if not installments:
+		return
+
+	slip_start = getdate(doc.start_date) if doc.get("start_date") else None
+	slip_end = getdate(doc.end_date) if doc.get("end_date") else None
+	is_cancel = method == "on_cancel" or doc.docstatus == 2
+	touched_parents = set()
+
+	for inst in installments:
+		due = getdate(inst.due_date) if inst.due_date else None
+		if slip_start and slip_end and due and not (slip_start <= due <= slip_end):
+			continue
+
+		frappe.db.set_value(
+			"Sport Club Installment",
+			inst.name,
+			{
+				"status": "Pending" if is_cancel else "Deducted",
+				"salary_slip": None if is_cancel else doc.name,
+				"payroll_entry": None if is_cancel else doc.get("payroll_entry"),
+			},
+			update_modified=False,
+		)
+		if inst.parent:
+			touched_parents.add(inst.parent)
+
+	for sub_name in touched_parents:
+		sub = frappe.get_doc("Sport Club Subscription", sub_name)
+		sub.recalculate_payment_summary(persist=True)

@@ -11,5 +11,9 @@ frappe.ui.form.on("Payroll Settings", {
 			}
 			return { filters };
 		});
+
+		frm.set_query("custom_sport_club_salary_component", () => ({
+			filters: { type: "Deduction", disabled: 0 },
+		}));
 	},
 });

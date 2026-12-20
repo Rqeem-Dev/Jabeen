@@ -101,6 +101,18 @@ function get_card_definitions(data, page) {
 			secondary_label: __("View"),
 			secondary_action: () => frappe.set_route("List", "Overtime Request", empFilter),
 		},
+		sport_club_subscription: {
+			id: "sport_club_subscription",
+			title: __("Sport Club"),
+			subtitle: __("Subscriptions"),
+			icon: "award",
+			badge: counts.sport_club_subscription ? `${counts.sport_club_subscription}` : "",
+			primary_label: __("New"),
+			primary_icon: "plus",
+			primary_action: () => frappe.new_doc("Sport Club Subscription", empFilter),
+			secondary_label: __("View"),
+			secondary_action: () => frappe.set_route("List", "Sport Club Subscription", empFilter),
+		},
 		business_trip: {
 			id: "business_trip",
 			title: __("Business Trip"),
@@ -319,13 +331,20 @@ function build_requests_html(tab, data) {
 				: /reject|cancel/i.test(req.status)
 					? "red"
 					: "orange";
+			const actionBtn =
+				tab === "team"
+					? `<button type="button" class="btn btn-xs btn-default ess-team-actions-btn" data-doctype="${frappe.utils.escape_html(req.doctype)}" data-name="${frappe.utils.escape_html(req.name)}">${__("Actions")}</button>`
+					: "";
 			return `
 				<div class="ess-feed-row" data-tab="${tab}" data-doctype="${frappe.utils.escape_html(req.doctype)}" data-name="${frappe.utils.escape_html(req.name)}">
 					<div>
 						<div class="font-weight-bold" style="font-size: 0.88rem;">${__(req.doctype)}</div>
 						<div class="text-muted small">${sub}</div>
 					</div>
-					<span class="indicator-pill ${pillColor}">${frappe.utils.escape_html(req.status)}</span>
+					<div class="d-flex align-items-center" style="gap: 6px;">
+						${actionBtn}
+						<span class="indicator-pill ${pillColor}">${frappe.utils.escape_html(req.status)}</span>
+					</div>
 				</div>
 			`;
 		})
@@ -333,16 +352,22 @@ function build_requests_html(tab, data) {
 }
 
 function bind_request_rows($container, page) {
-	$container.find("#ess-requests-list .ess-feed-row").on("click", function () {
-		const dt = $(this).data("doctype");
-		const name = $(this).data("name");
-		const tab = $(this).data("tab");
-		if (tab === "team") {
-			open_team_approval_modal(dt, name, page);
-		} else {
-			frappe.set_route("Form", dt, name);
-		}
+	$container.find("#ess-requests-list .ess-team-actions-btn").on("click", function (e) {
+		e.stopPropagation();
+		open_team_approval_modal($(this).data("doctype"), $(this).data("name"), page);
 	});
+
+	$container.find("#ess-requests-list .ess-feed-row").on("click", function () {
+		open_ess_doc_preview($(this).data("doctype"), $(this).data("name"));
+	});
+}
+
+function open_ess_doc_preview(doctype, name) {
+	if (frappe.ui && typeof frappe.ui.get_side_panel === "function") {
+		frappe.ui.get_side_panel().open(doctype, name);
+	} else {
+		frappe.set_route("Form", doctype, name);
+	}
 }
 
 function open_team_approval_modal(doctype, name, page) {

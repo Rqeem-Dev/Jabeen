@@ -1,0 +1,323 @@
+{
+ "actions": [],
+ "autoname": "FT-.YYYY.-.MM.-.#####",
+ "creation": "2026-12-20 15:45:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "details_tab",
+  "employee",
+  "employee_name",
+  "company",
+  "department",
+  "column_break_emp",
+  "national_id",
+  "mobile_number",
+  "nationality",
+  "city",
+  "nearest_branch",
+  "subscription_section",
+  "membership_type",
+  "club_name",
+  "club_branch",
+  "subscription_type",
+  "column_break_sub",
+  "subscription_start_date",
+  "subscription_value",
+  "duration_months",
+  "monthly_deduction",
+  "schedule_tab",
+  "schedule_preview",
+  "installments",
+  "more_info_tab",
+  "payment_status",
+  "total_deducted",
+  "remaining_amount",
+  "salary_component",
+  "column_break_info",
+  "rejection_reason",
+  "amended_from",
+  "connections_tab"
+ ],
+ "fields": [
+  {
+   "fieldname": "details_tab",
+   "fieldtype": "Tab Break",
+   "label": "Details"
+  },
+  {
+   "fieldname": "employee",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Employee",
+   "options": "Employee",
+   "reqd": 1
+  },
+  {
+   "fetch_from": "employee.employee_name",
+   "fieldname": "employee_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "label": "Employee Name",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "employee.company",
+   "fieldname": "company",
+   "fieldtype": "Link",
+   "in_standard_filter": 1,
+   "label": "Company",
+   "options": "Company",
+   "read_only": 1,
+   "reqd": 1
+  },
+  {
+   "fetch_from": "employee.department",
+   "fieldname": "department",
+   "fieldtype": "Link",
+   "label": "Department",
+   "options": "Department",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_emp",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "national_id",
+   "fieldtype": "Data",
+   "label": "National ID / Iqama No.",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "employee.cell_number",
+   "fieldname": "mobile_number",
+   "fieldtype": "Data",
+   "label": "Mobile Number"
+  },
+  {
+   "fieldname": "nationality",
+   "fieldtype": "Link",
+   "label": "Nationality",
+   "options": "Country",
+   "read_only": 1
+  },
+  {
+   "fieldname": "city",
+   "fieldtype": "Link",
+   "label": "City",
+   "options": "City"
+  },
+  {
+   "fieldname": "nearest_branch",
+   "fieldtype": "Data",
+   "label": "Nearest Branch"
+  },
+  {
+   "fieldname": "subscription_section",
+   "fieldtype": "Section Break",
+   "label": "Subscription Plan"
+  },
+  {
+   "fieldname": "club_name",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Club Name",
+   "options": "Sport Club",
+   "reqd": 1
+  },
+  {
+   "fieldname": "club_branch",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "label": "Club Branch / Category",
+   "options": "Sport Club Branch",
+   "reqd": 1
+  },
+  {
+   "default": "Employee",
+   "fieldname": "membership_type",
+   "fieldtype": "Select",
+   "label": "Membership Type",
+   "options": "Employee"
+  },
+  {
+   "fieldname": "subscription_type",
+   "fieldtype": "Data",
+   "label": "Subscription Type",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_sub",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Today",
+   "fieldname": "subscription_start_date",
+   "fieldtype": "Date",
+   "label": "Subscription Start Date",
+   "reqd": 1
+  },
+  {
+   "default": "12",
+   "fetch_from": "club_branch.duration_months",
+   "fieldname": "duration_months",
+   "fieldtype": "Int",
+   "label": "Duration (Months)",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "club_branch.subscription_value",
+   "fieldname": "subscription_value",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Subscription Value",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "club_branch.monthly_deduction",
+   "fieldname": "monthly_deduction",
+   "fieldtype": "Currency",
+   "in_list_view": 1,
+   "label": "Monthly Deduction",
+   "read_only": 1
+  },
+  {
+   "fieldname": "salary_component",
+   "fieldtype": "Link",
+   "label": "Salary Component",
+   "options": "Salary Component"
+  },
+  {
+   "fieldname": "schedule_tab",
+   "fieldtype": "Tab Break",
+   "label": "Schedule"
+  },
+  {
+   "fieldname": "schedule_preview",
+   "fieldtype": "HTML",
+   "label": "Schedule Preview"
+  },
+  {
+   "fieldname": "installments",
+   "fieldtype": "Table",
+   "hidden": 1,
+   "label": "Installments",
+   "options": "Sport Club Installment",
+   "read_only": 1
+  },
+  {
+   "fieldname": "more_info_tab",
+   "fieldtype": "Tab Break",
+   "label": "More Info"
+  },
+  {
+   "default": "Not Paid",
+   "fieldname": "payment_status",
+   "fieldtype": "Select",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Payment Status",
+   "options": "Not Paid\nPartially Paid\nPaid",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "total_deducted",
+   "fieldtype": "Currency",
+   "label": "Total Deducted",
+   "read_only": 1
+  },
+  {
+   "default": "0",
+   "fieldname": "remaining_amount",
+   "fieldtype": "Currency",
+   "label": "Remaining Amount",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_info",
+   "fieldtype": "Column Break"
+  },
+  {
+   "allow_on_submit": 1,
+   "fieldname": "rejection_reason",
+   "fieldtype": "Small Text",
+   "label": "Rejection Reason"
+  },
+  {
+   "fieldname": "amended_from",
+   "fieldtype": "Link",
+   "label": "Amended From",
+   "no_copy": 1,
+   "options": "Sport Club Subscription",
+   "print_hide": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "connections_tab",
+   "fieldtype": "Tab Break",
+   "label": "Connections",
+   "show_dashboard": 1
+  }
+ ],
+ "index_web_pages_for_search": 1,
+ "is_submittable": 1,
+ "links": [
+  {
+   "link_doctype": "Additional Salary",
+   "link_fieldname": "ref_docname"
+  }
+ ],
+ "modified": "2026-12-20 15:45:00.000000",
+ "modified_by": "Administrator",
+ "module": "Jabeen",
+ "name": "Sport Club Subscription",
+ "naming_rule": "Expression",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "cancel": 1,
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "export": 1,
+   "print": 1,
+   "read": 1,
+   "report": 1,
+   "role": "System Manager",
+   "share": 1,
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "cancel": 1,
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "role": "HR Manager",
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "cancel": 1,
+   "create": 1,
+   "read": 1,
+   "role": "HR Officer",
+   "submit": 1,
+   "write": 1
+  },
+  {
+   "create": 1,
+   "read": 1,
+   "role": "Employee",
+   "write": 1
+  }
+ ],
+ "sort_field": "modified",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1
+}

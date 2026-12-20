@@ -227,6 +227,22 @@ APP_OWNED_CUSTOM_FIELDS: dict[str, list[dict]] = {
 			"insert_after": "business_trip_rest_days_policies",
 			"module": APP_MODULE,
 		},
+		{
+			"fieldname": "custom_sport_club_section",
+			"fieldtype": "Section Break",
+			"label": "Sport Club Subscription",
+			"insert_after": "business_trip_ticket_policies",
+			"module": APP_MODULE,
+		},
+		{
+			"fieldname": "custom_sport_club_salary_component",
+			"fieldtype": "Link",
+			"options": "Salary Component",
+			"label": "Default Sport Club Salary Component (Deduction)",
+			"insert_after": "custom_sport_club_section",
+			"description": "Deduction Salary Component used to create monthly Additional Salary installments for Sport Club Subscriptions.",
+			"module": APP_MODULE,
+		},
 	],
 	"HR Settings": [
 		{

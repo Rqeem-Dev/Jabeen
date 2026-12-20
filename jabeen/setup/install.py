@@ -41,6 +41,7 @@ def after_install():
 	seed_employee_types_and_levels()
 	ensure_supplier_quotation_field_order()
 	ensure_employee_advance_field_order()
+	seed_sport_club_masters()
 
 
 def after_migrate():
@@ -60,6 +61,7 @@ def after_migrate():
 	seed_employee_types_and_levels()
 	ensure_supplier_quotation_field_order()
 	ensure_employee_advance_field_order()
+	seed_sport_club_masters()
 
 
 def migrate_legacy_service_types_and_settings():
@@ -625,3 +627,37 @@ def ensure_employee_advance_field_order():
 			}
 		).insert(ignore_permissions=True)
 	frappe.clear_cache(doctype="Employee Advance")
+
+
+def seed_sport_club_masters():
+	"""Seed initial Sport Club and Sport Club Branch plans from the reference Excel if empty."""
+	if not frappe.db.exists("DocType", "Sport Club") or not frappe.db.exists("DocType", "Sport Club Branch"):
+		return
+	if frappe.db.count("Sport Club") > 0:
+		return
+
+	branches = [
+		("وقت اللياقة", "فتنس", 2596.0),
+		("وقت اللياقة بلس", "العقيق الرياض", 8798.0),
+		("وقت اللياقة بلس", "العليا الخبر", 8798.0),
+		("وقت اللياقة بلس", "الغدير الرياض", 11380.0),
+		("وقت اللياقة بلس", "المسرة جدة", 8798.0),
+	]
+	for club_name, branch_name, value in branches:
+		if not frappe.db.exists("Sport Club", club_name):
+			frappe.get_doc({"doctype": "Sport Club", "club_name": club_name, "is_active": 1}).insert(
+				ignore_permissions=True
+			)
+		branch_id = f"{club_name} - {branch_name}"
+		if not frappe.db.exists("Sport Club Branch", branch_id):
+			frappe.get_doc(
+				{
+					"doctype": "Sport Club Branch",
+					"club_name": club_name,
+					"branch_name": branch_name,
+					"membership_type": "Employee / موظف",
+					"duration_months": 12,
+					"subscription_value": value,
+					"is_active": 1,
+				}
+			).insert(ignore_permissions=True)

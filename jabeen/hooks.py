@@ -148,6 +148,10 @@ doc_events = {
 	"Employee Advance": {
 		"validate": "jabeen.services.employee_advance_manager.validate_employee_advance",
 	},
+	"Salary Slip": {
+		"on_submit": "jabeen.services.payroll_utils.sync_sport_club_installments_from_salary_slip",
+		"on_cancel": "jabeen.services.payroll_utils.sync_sport_club_installments_from_salary_slip",
+	},
 }
 
 # Scheduled Tasks
