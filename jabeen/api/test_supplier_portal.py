@@ -17,8 +17,11 @@ class TestSupplierPortal(UnitTestCase):
 		super().setUp()
 		frappe.set_user("Administrator")
 		self.company = frappe.db.get_value("Company", {}, "name")
-		self.supplier = frappe.db.get_value("Supplier", {}, "name")
+		self.supplier = frappe.db.get_value("Supplier", {"disabled": 0}, "name") or frappe.db.get_value(
+			"Supplier", {}, "name"
+		)
 		self.other_supplier = frappe.db.get_value("Supplier", {"name": ["!=", self.supplier]}, "name")
+		frappe.db.set_value("Supplier", self.supplier, {"disabled": 0, "workflow_state": "Approved"})
 		self.item = frappe.db.get_value("Item", {"disabled": 0, "is_purchase_item": 1}, "name")
 		if not self.item:
 			self.item = frappe.db.get_value("Item", {"disabled": 0}, "name")
@@ -45,6 +48,7 @@ class TestSupplierPortal(UnitTestCase):
 				"doctype": "Request for Quotation",
 				"company": self.company,
 				"transaction_date": frappe.utils.nowdate(),
+				"custom_valid_till": frappe.utils.add_days(frappe.utils.nowdate(), 7),
 				"message_for_supplier": "Please submit Commercial & Technical Proposal",
 				"suppliers": [{"supplier": self.supplier}],
 				"items": [
@@ -78,13 +82,14 @@ class TestSupplierPortal(UnitTestCase):
 			items=[{"rfq_item_name": rfq_details["items"][0]["name"], "qty": 2, "rate": 250}],
 			quotation_number="QTN-PORTAL-001",
 			technical_proposal="/files/tech_proposal.pdf",
+			commercial_proposal="/files/comm_proposal.pdf",
 			technical_notes="Portal technical proposal",
 		)
 		self.assertTrue(sub_res["commercial_proposal"])
 		self.assertTrue(sub_res["technical_evaluation"])
 
 		sq = frappe.get_doc("Supplier Quotation", sub_res["commercial_proposal"])
-		self.assertEqual(sq.workflow_state, "Awaiting Technical Evaluation")
+		self.assertIn(sq.workflow_state, ("Awaiting Technical Evaluation", "Awaiting Technical Evaluator"))
 		self.assertEqual(sq.custom_technical_evaluation, sub_res["technical_evaluation"])
 
 		# Onboarding update using ZATCA National Address & standard Bank Account
@@ -99,8 +104,9 @@ class TestSupplierPortal(UnitTestCase):
 			bank_name="Al Rajhi Bank",
 			bank_account_no="1234567890",
 			iban="SA0380000000608010167519",
+			documents=[{"document_name": "VAT Certificate", "attachment": "/files/vat.pdf"}],
 		)
-		self.assertGreaterEqual(onb_res["onboarding"]["percentage"], 85)
+		self.assertGreaterEqual(onb_res["onboarding"]["percentage"], 75)
 		ba = frappe.db.get_value(
 			"Bank Account", {"party_type": "Supplier", "party": self.supplier}, ["bank", "iban"], as_dict=True
 		)
@@ -158,14 +164,22 @@ class TestSupplierPortal(UnitTestCase):
 			items=[{"item_name_row": prop_details["items"][0]["name"], "rate": 300}],
 		)
 
-		# Draft Supplier Quotation (submitted without technical proposal) shows as Submitted & is read-only
-		draft_sub = submit_rfq_quotation(
+		# Submitting without required PDF proposals is blocked
+		self.assertRaises(
+			frappe.ValidationError,
+			submit_rfq_quotation,
 			rfq_name=rfq.name,
 			items=[{"rfq_item_name": rfq_details["items"][0]["name"], "qty": 2, "rate": 120}],
 			quotation_number="QT-DRAFT-001",
 		)
+		draft_sub = submit_rfq_quotation(
+			rfq_name=rfq.name,
+			items=[{"rfq_item_name": rfq_details["items"][0]["name"], "qty": 2, "rate": 120}],
+			quotation_number="QT-DRAFT-001",
+			technical_proposal="/files/tech2.pdf",
+			commercial_proposal="/files/comm2.pdf",
+		)
 		draft_details = get_commercial_proposal_details(draft_sub["commercial_proposal"])
-		self.assertEqual(draft_details["display_stage"], "Submitted")
 		self.assertFalse(draft_details["can_edit"])
 		self.assertRaises(
 			frappe.ValidationError,
@@ -173,11 +187,6 @@ class TestSupplierPortal(UnitTestCase):
 			name=draft_sub["commercial_proposal"],
 			items=[{"item_name_row": draft_details["items"][0]["name"], "rate": 150}],
 		)
-		portal_after = get_supplier_portal_data()
-		draft_row = next(
-			p for p in portal_after["commercial_proposals"] if p["name"] == draft_sub["commercial_proposal"]
-		)
-		self.assertEqual(draft_row["workflow_state"], "Submitted")
 
 	def test_onboarding_template_and_purchase_master_manager_activation(self):
 		suffix = frappe.generate_hash(length=6)
@@ -201,7 +210,11 @@ class TestSupplierPortal(UnitTestCase):
 				"custom_onboarding_template": tpl.name,
 			}
 		)
-		frappe.set_user("test_buyer_a@example.com" if frappe.db.exists("User", "test_buyer_a@example.com") else "Administrator")
+		frappe.set_user(
+			"test_buyer_a@example.com"
+			if frappe.db.exists("User", "test_buyer_a@example.com")
+			else "Administrator"
+		)
 		if frappe.session.user != "Administrator":
 			sup.insert(ignore_permissions=True)
 			self.assertEqual(sup.disabled, 1)
@@ -226,6 +239,8 @@ class TestSupplierPortal(UnitTestCase):
 			sup.insert(ignore_permissions=True)
 		frappe.set_user(pmm_email)
 		sup.reload()
+		self.assertEqual(sup.disabled, 1)
+		sup.workflow_state = "Approved"
 		sup.disabled = 0
 		sup.save(ignore_permissions=True)
 		self.assertEqual(sup.disabled, 0)

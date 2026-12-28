@@ -40,8 +40,13 @@ def after_install():
 	configure_job_application_web_form()
 	seed_employee_types_and_levels()
 	ensure_supplier_quotation_field_order()
+	ensure_supplier_field_order()
+	ensure_rfq_field_order()
 	ensure_employee_advance_field_order()
 	seed_sport_club_masters()
+	from jabeen.setup.procurement_setup import sync_procurement_workflows_and_prints
+
+	sync_procurement_workflows_and_prints()
 
 
 def after_migrate():
@@ -60,8 +65,13 @@ def after_migrate():
 	configure_job_application_web_form()
 	seed_employee_types_and_levels()
 	ensure_supplier_quotation_field_order()
+	ensure_supplier_field_order()
+	ensure_rfq_field_order()
 	ensure_employee_advance_field_order()
 	seed_sport_club_masters()
+	from jabeen.setup.procurement_setup import sync_procurement_workflows_and_prints
+
+	sync_procurement_workflows_and_prints()
 
 
 def migrate_legacy_service_types_and_settings():
@@ -133,6 +143,8 @@ def cleanup_obsolete_metadata():
 		(ps["doc_type"], ps.get("field_name"), ps["property"]) for ps in APP_OWNED_PROPERTY_SETTERS
 	}
 	expected_ps.add(("Supplier Quotation", None, "field_order"))
+	expected_ps.add(("Supplier", None, "field_order"))
+	expected_ps.add(("Request for Quotation", None, "field_order"))
 	expected_ps.add(("Employee Advance", None, "field_order"))
 	for ps in frappe.get_all(
 		"Property Setter",
@@ -525,6 +537,113 @@ def seed_employee_types_and_levels():
 						"level_name_ar": name_ar,
 					}
 				).insert(ignore_permissions=True)
+
+
+def ensure_rfq_field_order():
+	"""Keep Valid Till after Required By and Payment Terms Template to the right of Incoterm on RFQ."""
+	import json
+
+	if not frappe.db.exists("DocType", "Request for Quotation"):
+		return
+
+	meta = frappe.get_meta("Request for Quotation")
+	if not meta.has_field("custom_valid_till"):
+		return
+
+	top_fields = [f for f in ("custom_valid_till", "custom_deadline_reminder_sent") if meta.has_field(f)]
+	terms_right_fields = [
+		f
+		for f in ("custom_terms_col_break", "custom_payment_terms_template", "custom_terms_editor_section")
+		if meta.has_field(f)
+	]
+	managed = top_fields + terms_right_fields
+	base_order = [f.fieldname for f in meta.fields if f.fieldname not in managed]
+
+	if "schedule_date" in base_order:
+		pos = base_order.index("schedule_date") + 1
+		base_order = base_order[:pos] + top_fields + base_order[pos:]
+	else:
+		base_order = base_order + top_fields
+
+	if terms_right_fields:
+		if "terms" in base_order:
+			pos = base_order.index("terms")
+			base_order = base_order[:pos] + terms_right_fields + base_order[pos:]
+		elif "tc_name" in base_order:
+			pos = base_order.index("tc_name") + 1
+			base_order = base_order[:pos] + terms_right_fields + base_order[pos:]
+		else:
+			base_order = base_order + terms_right_fields
+
+	new_order = base_order
+
+	ps_name = frappe.db.get_value(
+		"Property Setter", {"doc_type": "Request for Quotation", "property": "field_order"}
+	)
+	serialized = json.dumps(new_order)
+	if ps_name:
+		if frappe.db.get_value("Property Setter", ps_name, "value") != serialized:
+			frappe.db.set_value("Property Setter", ps_name, "value", serialized)
+	else:
+		frappe.get_doc(
+			{
+				"doctype": "Property Setter",
+				"doctype_or_field": "DocType",
+				"doc_type": "Request for Quotation",
+				"property": "field_order",
+				"property_type": "Data",
+				"value": serialized,
+				"module": APP_MODULE,
+			}
+		).insert(ignore_permissions=True)
+	frappe.clear_cache(doctype="Request for Quotation")
+
+
+def ensure_supplier_field_order():
+	"""Keep Supplier Onboarding section inside Portal Users tab before More Info."""
+	import json
+
+	if not frappe.db.exists("DocType", "Supplier"):
+		return
+
+	onb_fields = [
+		"custom_onboarding_section",
+		"custom_onboarding_template",
+		"custom_onboarding_uploads",
+	]
+	meta = frappe.get_meta("Supplier")
+	base_order = [f.fieldname for f in meta.fields if f.fieldname not in onb_fields]
+	existing_onb = [f for f in onb_fields if meta.has_field(f)]
+	if not existing_onb:
+		return
+
+	if "more_info_tab" in base_order:
+		pos = base_order.index("more_info_tab")
+		new_order = base_order[:pos] + existing_onb + base_order[pos:]
+	elif "portal_users" in base_order:
+		pos = base_order.index("portal_users") + 1
+		new_order = base_order[:pos] + existing_onb + base_order[pos:]
+	else:
+		new_order = base_order + existing_onb
+
+	ps_name = frappe.db.get_value("Property Setter", {"doc_type": "Supplier", "property": "field_order"})
+	serialized = json.dumps(new_order)
+	if ps_name:
+		if frappe.db.get_value("Property Setter", ps_name, "value") != serialized:
+			frappe.db.set_value("Property Setter", ps_name, "value", serialized)
+	else:
+		frappe.get_doc(
+			{
+				"doctype": "Property Setter",
+				"doctype_or_field": "DocType",
+				"doc_type": "Supplier",
+				"property": "field_order",
+				"property_type": "Data",
+				"value": serialized,
+				"module": APP_MODULE,
+			}
+		).insert(ignore_permissions=True)
+	frappe.clear_cache(doctype="Supplier")
 
 
 def ensure_supplier_quotation_field_order():

@@ -33,6 +33,11 @@ frappe.ready(() => {
 			desc: __("ZATCA Street, Building, District, City, Country & Postal Code"),
 		},
 		{ step: 3, title: __("Bank Account"), desc: __("Bank Name, Account Number & IBAN") },
+		{
+			step: 4,
+			title: __("Documents"),
+			desc: __("Upload required company & compliance documents"),
+		},
 	];
 
 	function loadPortal() {
@@ -40,7 +45,9 @@ frappe.ready(() => {
 			method: "jabeen.api.supplier_portal.get_supplier_portal_data",
 			callback(r) {
 				if (r.exc || !r.message) {
-					root.innerHTML = `<div class="sp-panel">${__("Unable to load Supplier Portal.")}</div>`;
+					root.innerHTML = `<div class="sp-panel">${__(
+						"Unable to load Supplier Portal."
+					)}</div>`;
 					return;
 				}
 				state.data = r.message;
@@ -58,10 +65,22 @@ frappe.ready(() => {
 				) {
 					state.activeTab = firstEnabled[0];
 				}
-				render();
+				try {
+					render();
+				} catch (err) {
+					console.error("Supplier Portal render error:", err);
+					root.innerHTML = `<div class="sp-panel">${__(
+						"Unable to render Supplier Portal. Check browser console."
+					)}</div>`;
+				}
 			},
-			error() {
-				root.innerHTML = `<div class="sp-panel">${__("Unable to load Supplier Portal. Please refresh or contact Procurement.")}</div>`;
+			error(err) {
+				console.error("Supplier Portal load error:", err);
+				root.innerHTML = `<div class="sp-panel">${__(
+					"Unable to load Supplier Portal. Please refresh or contact Procurement."
+				)} <button class="sp-btn" style="margin-left:8px;" onclick="location.reload()">${__(
+					"Retry"
+				)}</button></div>`;
 			},
 		});
 	}
@@ -91,16 +110,21 @@ frappe.ready(() => {
 		)
 			cls = "sp-badge-red";
 		else if (s.includes("open") || s.includes("submitted")) cls = "sp-badge-blue";
-		return `<span class="sp-badge ${cls}">${frappe.utils.escape_html(status || "Draft")}</span>`;
+		return `<span class="sp-badge ${cls}">${frappe.utils.escape_html(
+			status || "Draft"
+		)}</span>`;
 	}
 
-	function makePortalAttachControl(parent, label, initialUrl = "") {
+	function makePortalAttachControl(parent, label, initialUrl = "", isRequired = false) {
 		let fileUrl = initialUrl || "";
+		const required = isRequired || (label || "").endsWith(" *");
+		const cleanLabel = (label || "").replace(/ \*$/, "");
+		const starHtml = required ? '<span style="color:#dc2626;font-weight:700;"> *</span>' : "";
 		const wrap = document.createElement("div");
 		wrap.className = "frappe-control";
 		wrap.innerHTML = `
 			<div class="form-group">
-				<label class="control-label">${frappe.utils.escape_html(label)}</label>
+				<label class="control-label">${frappe.utils.escape_html(cleanLabel)}${starHtml}</label>
 				<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px;">
 					<input type="file" style="display:none;" class="sp-attach-input">
 					<button type="button" class="sp-btn sp-attach-btn">${__("Attach")}</button>
@@ -123,7 +147,9 @@ frappe.ready(() => {
 			const fname = fileUrl.split("/").pop() || __("Attached");
 			attachBtn.textContent = __("Change");
 			statusEl.innerHTML = `
-				<a href="${frappe.utils.escape_html(fileUrl)}" target="_blank" rel="noopener">${frappe.utils.escape_html(fname)}</a>
+				<a href="${frappe.utils.escape_html(
+					fileUrl
+				)}" target="_blank" rel="noopener">${frappe.utils.escape_html(fname)}</a>
 				<button type="button" class="sp-btn sp-attach-clear" style="padding:2px 6px;font-size:11px;margin-left:4px;">✕</button>
 			`;
 			statusEl.querySelector(".sp-attach-clear").onclick = () => {
@@ -149,7 +175,7 @@ frappe.ready(() => {
 						method: "POST",
 						headers: { "X-Frappe-CSRF-Token": frappe.csrf_token },
 						body: fd,
-					},
+					}
 				);
 				const data = await resp.json();
 				if (!resp.ok || data.exc || !data.message?.file_url) {
@@ -196,7 +222,7 @@ frappe.ready(() => {
 		const navTarget =
 			document.querySelector(".navbar .navbar-nav .logged-in") ||
 			document.querySelector(
-				".navbar .navbar-collapse .navbar-nav:last-child li:last-child",
+				".navbar .navbar-collapse .navbar-nav:last-child li:last-child"
 			);
 		const navList =
 			navTarget?.parentElement ||
@@ -206,7 +232,9 @@ frappe.ready(() => {
 
 		const li = document.createElement("li");
 		li.className = "nav-item sp-nav-refresh";
-		li.innerHTML = `<button type="button" class="sp-btn" id="sp-refresh-btn" title="${__("Refresh")}">${ICONS.refresh} ${__("Refresh")}</button>`;
+		li.innerHTML = `<button type="button" class="sp-btn" id="sp-refresh-btn" title="${__(
+			"Refresh"
+		)}">${ICONS.refresh} ${__("Refresh")}</button>`;
 		if (navTarget) {
 			navList.insertBefore(li, navTarget);
 		} else {
@@ -242,7 +270,9 @@ frappe.ready(() => {
 									<div class="sp-icon sp-icon-emerald">${ICONS.shield}</div>
 									<div>
 										<p class="sp-card-title">${__("Onboarding")}</p>
-										<div class="sp-card-sub">${onb.completed_steps || 0}/${onb.total_steps || 0} ${__("completed")}</div>
+										<div class="sp-card-sub">${onb.completed_steps || 0}/${onb.total_steps || 0} ${__(
+			"completed"
+		)}</div>
 									</div>
 								</div>
 								${ICONS.arrow}
@@ -316,13 +346,25 @@ frappe.ready(() => {
 							${steps
 								.map(
 									(s, idx) => `
-								<div class="sp-step-row ${s.done ? "is-done" : s.isCurrent ? "is-current" : ""}" data-onboard-step="${s.step}" title="${frappe.utils.escape_html(s.desc)}">
+								<div class="sp-step-row ${
+									s.done ? "is-done" : s.isCurrent ? "is-current" : ""
+								}" data-onboard-step="${s.step}" title="${frappe.utils.escape_html(
+										s.desc
+									)}">
 									<div>
-										<div style="font-size:12.5px;font-weight:600;">${idx + 1}. ${frappe.utils.escape_html(s.title)}</div>
+										<div style="font-size:12.5px;font-weight:600;">${idx + 1}. ${frappe.utils.escape_html(
+										s.title
+									)}</div>
 										<div class="sp-card-sub">${frappe.utils.escape_html(s.desc)}</div>
 									</div>
-									${s.done ? statusBadge(__("Done")) : s.isCurrent ? statusBadge(__("Next")) : statusBadge(__("Pending"))}
-								</div>`,
+									${
+										s.done
+											? statusBadge(__("Done"))
+											: s.isCurrent
+											? statusBadge(__("Next"))
+											: statusBadge(__("Pending"))
+									}
+								</div>`
 								)
 								.join("")}
 						</div>
@@ -334,18 +376,34 @@ frappe.ready(() => {
 						(onb.percentage || 0) < 100
 							? `
 					<div class="sp-alert-banner">
-						<span><strong>${__("Action Required")}:</strong> ${__("Please complete onboarding to activate your Supplier account.")}</span>
+						<span><strong>${__("Action Required")}:</strong> ${__(
+									"Please complete onboarding and upload required documents for Procurement review."
+							  )}</span>
 						<button class="sp-btn sp-btn-primary" id="sp-banner-onboard">${__("Complete Onboarding")}</button>
+					</div>`
+							: onb.status === "Awaiting Confirmation"
+							? `
+					<div class="sp-alert-banner">
+						<span><strong>${__("Awaiting Confirmation")}:</strong> ${__(
+									"Your onboarding documents have been submitted and are awaiting Procurement verification."
+							  )}</span>
 					</div>`
 							: ""
 					}
 					<div class="sp-hero">
 						<div>
-							<h2 class="sp-hero-title">${__("Hey, {0}", [frappe.utils.escape_html(sup.supplier_name || sup.name)])}</h2>
+							<h2 class="sp-hero-title">${__("Hey, {0}", [
+								frappe.utils.escape_html(sup.supplier_name || sup.name),
+							])}</h2>
 							<div class="sp-hero-sub">
 								<span>${frappe.utils.escape_html(sup.name)}</span>
-								<span title="${__("Supplier Account Status")}">${statusBadge(sup.supplier_status || "Active")}</span>
-								<span title="${__("Onboarding Status")}">${__("Onboarding")}: ${statusBadge(onb.status)}</span>
+								<span title="${__("Supplier Status")}">${statusBadge(
+			sup.supplier_status === "Disabled"
+				? onb.status === "Awaiting Confirmation" || onb.status === "Rejected"
+					? onb.status
+					: "Awaiting Onboarding"
+				: sup.supplier_status || "Active"
+		)}</span>
 								${sup.tax_id ? `<span>${__("VAT No")}: ${frappe.utils.escape_html(sup.tax_id)}</span>` : ""}
 								${sup.cr_no ? `<span>${__("CR No")}: ${frappe.utils.escape_html(sup.cr_no)}</span>` : ""}
 							</div>
@@ -363,20 +421,56 @@ frappe.ready(() => {
 						</div>
 						<div class="sp-kpi">
 							<div class="sp-kpi-label">${__("Purchase Orders Value")}</div>
-							<div class="sp-kpi-val">${frappe.utils.escape_html(summary.currency || "SAR")} ${flt(summary.total_po_amount).toFixed(0)}</div>
+							<div class="sp-kpi-val">${frappe.utils.escape_html(summary.currency || "SAR")} ${flt(
+			summary.total_po_amount
+		).toFixed(0)}</div>
 						</div>
 						<div class="sp-kpi">
 							<div class="sp-kpi-label">${__("Outstanding Invoices")}</div>
-							<div class="sp-kpi-val">${frappe.utils.escape_html(summary.currency || "SAR")} ${flt(summary.total_outstanding).toFixed(0)}</div>
+							<div class="sp-kpi-val">${frappe.utils.escape_html(summary.currency || "SAR")} ${flt(
+			summary.total_outstanding
+		).toFixed(0)}</div>
 						</div>
 					</div>
 
 					<div class="sp-panel">
 						<div class="sp-tabs">
-							${showRfqs ? `<button class="sp-tab ${state.activeTab === "rfqs" ? "active" : ""}" data-tab="rfqs">${__("Open RFQs")} (${counts.open_rfqs || 0})</button>` : ""}
-							${showProposals ? `<button class="sp-tab ${state.activeTab === "proposals" ? "active" : ""}" data-tab="proposals">${__("Proposals")} (${counts.commercial_proposals || 0})</button>` : ""}
-							${showOrders ? `<button class="sp-tab ${state.activeTab === "orders" ? "active" : ""}" data-tab="orders">${__("Purchase Orders")} (${counts.purchase_orders || 0})</button>` : ""}
-							${showInvoices ? `<button class="sp-tab ${state.activeTab === "invoices" ? "active" : ""}" data-tab="invoices">${__("Purchase Invoices")} (${counts.purchase_invoices || 0})</button>` : ""}
+							${
+								showRfqs
+									? `<button class="sp-tab ${
+											state.activeTab === "rfqs" ? "active" : ""
+									  }" data-tab="rfqs">${__("Open RFQs")} (${
+											counts.open_rfqs || 0
+									  })</button>`
+									: ""
+							}
+							${
+								showProposals
+									? `<button class="sp-tab ${
+											state.activeTab === "proposals" ? "active" : ""
+									  }" data-tab="proposals">${__("Proposals")} (${
+											counts.commercial_proposals || 0
+									  })</button>`
+									: ""
+							}
+							${
+								showOrders
+									? `<button class="sp-tab ${
+											state.activeTab === "orders" ? "active" : ""
+									  }" data-tab="orders">${__("Purchase Orders")} (${
+											counts.purchase_orders || 0
+									  })</button>`
+									: ""
+							}
+							${
+								showInvoices
+									? `<button class="sp-tab ${
+											state.activeTab === "invoices" ? "active" : ""
+									  }" data-tab="invoices">${__("Purchase Invoices")} (${
+											counts.purchase_invoices || 0
+									  })</button>`
+									: ""
+							}
 						</div>
 						<div id="sp-tab-content">${renderTabContent()}</div>
 					</div>
@@ -398,7 +492,14 @@ frappe.ready(() => {
 				state.search = "";
 				state.statusFilter = "";
 				state.page = 1;
-				render();
+				try {
+					render();
+				} catch (err) {
+					console.error("Supplier Portal render error:", err);
+					root.innerHTML = `<div class="sp-panel">${__(
+						"Unable to render Supplier Portal. Check browser console."
+					)}</div>`;
+				}
 			};
 		});
 
@@ -488,21 +589,38 @@ frappe.ready(() => {
 			rfqs: {
 				rows: d.open_rfqs || [],
 				emptyMsg: __("No open RFQs at the moment."),
-				getStatus: (r) => r.proposal_state || "Open",
+				getStatus: (r) => (r.is_expired ? "Expired" : r.proposal_state || "Open"),
 				getSearchText: (r) =>
 					`${r.name} ${r.company || ""} ${r.commercial_proposal || ""}`,
-				headers: `<tr><th>${__("RFQ")}</th><th>${__("Company")}</th><th>${__("Date")}</th><th>${__("Proposal Status")}</th><th></th></tr>`,
+				headers: `<tr><th>${__("RFQ")}</th><th>${__("Company")}</th><th>${__(
+					"Date"
+				)}</th><th>${__("Valid Till")}</th><th>${__(
+					"Proposal Status"
+				)}</th><th></th></tr>`,
 				renderRow: (r) => `
 					<tr>
 						<td><strong>${frappe.utils.escape_html(r.name)}</strong></td>
 						<td>${frappe.utils.escape_html(r.company || "")}</td>
 						<td>${frappe.utils.escape_html(r.transaction_date || "")}</td>
-						<td>${r.commercial_proposal ? `${frappe.utils.escape_html(r.commercial_proposal)} ${statusBadge(r.proposal_state)}` : statusBadge("Open")}</td>
+						<td>${frappe.utils.escape_html(r.custom_valid_till || "-")}</td>
+						<td>${
+							r.commercial_proposal
+								? `${frappe.utils.escape_html(
+										r.commercial_proposal
+								  )} ${statusBadge(r.proposal_state)}`
+								: statusBadge(r.is_expired ? "Expired" : "Open")
+						}</td>
 						<td style="text-align:right;">
 							${
 								r.commercial_proposal
-									? `<button class="sp-btn" data-view-proposal="${frappe.utils.escape_html(r.commercial_proposal)}">${__("View Proposal")}</button>`
-									: `<button class="sp-btn sp-btn-primary" data-respond-rfq="${frappe.utils.escape_html(r.name)}">${__("Submit Proposal")}</button>`
+									? `<button class="sp-btn" data-view-proposal="${frappe.utils.escape_html(
+											r.commercial_proposal
+									  )}">${__("View Proposal")}</button>`
+									: r.is_expired
+									? `<span class="sp-muted">${__("Expired")}</span>`
+									: `<button class="sp-btn sp-btn-primary" data-respond-rfq="${frappe.utils.escape_html(
+											r.name
+									  )}">${__("Submit Proposal")}</button>`
 							}
 						</td>
 					</tr>`,
@@ -512,7 +630,9 @@ frappe.ready(() => {
 				emptyMsg: __("No Proposals submitted yet."),
 				getStatus: (p) => p.workflow_state || p.status || "Draft",
 				getSearchText: (p) => `${p.name} ${p.workflow_state || ""} ${p.status || ""}`,
-				headers: `<tr><th>${__("Proposal")}</th><th>${__("Date")}</th><th>${__("Valid Till")}</th><th>${__("Total")}</th><th>${__("Stage")}</th><th></th></tr>`,
+				headers: `<tr><th>${__("Proposal")}</th><th>${__("Date")}</th><th>${__(
+					"Valid Till"
+				)}</th><th>${__("Total")}</th><th>${__("Stage")}</th><th></th></tr>`,
 				renderRow: (p) => `
 					<tr>
 						<td><strong>${frappe.utils.escape_html(p.name)}</strong></td>
@@ -521,7 +641,9 @@ frappe.ready(() => {
 						<td>${frappe.utils.escape_html(p.currency || "")} ${flt(p.grand_total).toFixed(2)}</td>
 						<td>${statusBadge(p.workflow_state || p.status)}</td>
 						<td style="text-align:right;">
-							<button class="sp-btn" data-view-proposal="${frappe.utils.escape_html(p.name)}">${__("View")}</button>
+							<button class="sp-btn" data-view-proposal="${frappe.utils.escape_html(p.name)}">${__(
+					"View"
+				)}</button>
 						</td>
 					</tr>`,
 			},
@@ -530,7 +652,9 @@ frappe.ready(() => {
 				emptyMsg: __("No Purchase Orders yet."),
 				getStatus: (o) => o.status || "Draft",
 				getSearchText: (o) => `${o.name} ${o.status || ""}`,
-				headers: `<tr><th>${__("Purchase Order")}</th><th>${__("Date")}</th><th>${__("Required By")}</th><th>${__("Total")}</th><th>${__("Status")}</th><th></th></tr>`,
+				headers: `<tr><th>${__("Purchase Order")}</th><th>${__("Date")}</th><th>${__(
+					"Required By"
+				)}</th><th>${__("Total")}</th><th>${__("Status")}</th><th></th></tr>`,
 				renderRow: (o) => `
 					<tr>
 						<td><strong>${frappe.utils.escape_html(o.name)}</strong></td>
@@ -548,7 +672,9 @@ frappe.ready(() => {
 				emptyMsg: __("No Purchase Invoices yet."),
 				getStatus: (inv) => inv.status || "Draft",
 				getSearchText: (inv) => `${inv.name} ${inv.status || ""}`,
-				headers: `<tr><th>${__("Invoice")}</th><th>${__("Date")}</th><th>${__("Due Date")}</th><th>${__("Total")}</th><th>${__("Status")}</th></tr>`,
+				headers: `<tr><th>${__("Invoice")}</th><th>${__("Date")}</th><th>${__(
+					"Due Date"
+				)}</th><th>${__("Total")}</th><th>${__("Status")}</th></tr>`,
 				renderRow: (inv) => `
 					<tr>
 						<td><strong>${frappe.utils.escape_html(inv.name)}</strong></td>
@@ -583,19 +709,25 @@ frappe.ready(() => {
 
 		const filterBarHtml = `
 			<div class="sp-filter-bar">
-				<input type="text" id="sp-filter-search" class="sp-filter-input" placeholder="${__("Search by ID...")}" value="${frappe.utils.escape_html(state.search)}">
+				<input type="text" id="sp-filter-search" class="sp-filter-input" placeholder="${__(
+					"Search by ID..."
+				)}" value="${frappe.utils.escape_html(state.search)}">
 				<select id="sp-filter-status" class="sp-filter-select">
 					<option value="">${__("All Stages / Statuses")}</option>
 					${statusOptions
 						.map(
 							(st) =>
-								`<option value="${frappe.utils.escape_html(st)}" ${state.statusFilter === st ? "selected" : ""}>${frappe.utils.escape_html(st)}</option>`,
+								`<option value="${frappe.utils.escape_html(st)}" ${
+									state.statusFilter === st ? "selected" : ""
+								}>${frappe.utils.escape_html(st)}</option>`
 						)
 						.join("")}
 				</select>
 				${
 					state.search || state.statusFilter
-						? `<button type="button" class="sp-btn" id="sp-filter-clear">${__("Clear")}</button>`
+						? `<button type="button" class="sp-btn" id="sp-filter-clear">${__(
+								"Clear"
+						  )}</button>`
 						: ""
 				}
 			</div>
@@ -609,15 +741,24 @@ frappe.ready(() => {
 						${[10, 20, 50]
 							.map(
 								(sz) =>
-									`<option value="${sz}" ${state.pageSize === sz ? "selected" : ""}>${sz} / ${__("page")}</option>`,
+									`<option value="${sz}" ${
+										state.pageSize === sz ? "selected" : ""
+									}>${sz} / ${__("page")}</option>`
 							)
 							.join("")}
 					</select>
 				</div>
 				<div class="sp-pagination-actions">
-					<button type="button" class="sp-btn" id="sp-page-prev" ${state.page <= 1 ? "disabled" : ""}>${__("Prev")}</button>
-					<span style="font-size:12px;color:#4b5563;">${__("Page {0} of {1}", [state.page, totalPages])}</span>
-					<button type="button" class="sp-btn" id="sp-page-next" ${state.page >= totalPages ? "disabled" : ""}>${__("Next")}</button>
+					<button type="button" class="sp-btn" id="sp-page-prev" ${state.page <= 1 ? "disabled" : ""}>${__(
+			"Prev"
+		)}</button>
+					<span style="font-size:12px;color:#4b5563;">${__("Page {0} of {1}", [
+						state.page,
+						totalPages,
+					])}</span>
+					<button type="button" class="sp-btn" id="sp-page-next" ${
+						state.page >= totalPages ? "disabled" : ""
+					}>${__("Next")}</button>
 				</div>
 			</div>
 		`;
@@ -626,8 +767,12 @@ frappe.ready(() => {
 			${filterBarHtml}
 			${
 				paged.length
-					? `<div class="sp-table-wrap"><table class="sp-table"><thead>${cfg.headers}</thead><tbody>${paged.map(cfg.renderRow).join("")}</tbody></table></div>`
-					: `<div class="text-muted" style="padding:16px 0;">${__("No matching records found.")}</div>`
+					? `<div class="sp-table-wrap"><table class="sp-table"><thead>${
+							cfg.headers
+					  }</thead><tbody>${paged.map(cfg.renderRow).join("")}</tbody></table></div>`
+					: `<div class="text-muted" style="padding:16px 0;">${__(
+							"No matching records found."
+					  )}</div>`
 			}
 			${paginationHtml}
 		`;
@@ -642,7 +787,9 @@ frappe.ready(() => {
 				const doc = r.message;
 				const readOnlyMetaHtml = !doc.can_edit
 					? `<div style="display:flex;justify-content:flex-start;flex-wrap:wrap;gap:16px;margin-bottom:10px;font-size:12.5px;">
-						<div><strong>${__("Quotation Number")}:</strong> ${frappe.utils.escape_html(doc.quotation_number || "-")}</div>
+						<div><strong>${__("Quotation Number")}:</strong> ${frappe.utils.escape_html(
+							doc.quotation_number || "-"
+					  )}</div>
 						<div><strong>${__("Date")}:</strong> ${frappe.utils.escape_html(doc.transaction_date || "-")}</div>
 						<div><strong>${__("Valid Till")}:</strong> ${frappe.utils.escape_html(doc.valid_till || "-")}</div>
 					</div>`
@@ -654,13 +801,19 @@ frappe.ready(() => {
 							<div class="sp-kpi-label">${__("Technical Proposal Attachment")}</div>
 							${
 								doc.technical_proposal
-									? `<a href="${frappe.utils.escape_html(doc.technical_proposal)}" target="_blank" rel="noopener" class="sp-btn">${__("View Attachment")}</a>`
+									? `<a href="${frappe.utils.escape_html(
+											doc.technical_proposal
+									  )}" target="_blank" rel="noopener" class="sp-btn">${__(
+											"View Attachment"
+									  )}</a>`
 									: `<span class="text-muted">${__("No attachment")}</span>`
 							}
 						</div>
 						<div>
 							<div class="sp-kpi-label">${__("Technical Notes")}</div>
-							<div style="padding:8px 10px;border:1px solid #e5e7eb;border-radius:8px;background:#f9fafb;white-space:pre-wrap;">${frappe.utils.escape_html(doc.technical_notes || "-")}</div>
+							<div style="padding:8px 10px;border:1px solid #e5e7eb;border-radius:8px;background:#f9fafb;white-space:pre-wrap;">${frappe.utils.escape_html(
+								doc.technical_notes || "-"
+							)}</div>
 						</div>
 					</div>
 				`;
@@ -671,35 +824,57 @@ frappe.ready(() => {
 					<div class="sp-onb-modal">
 						<div class="sp-onb-header">
 							<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
-								<strong style="font-size:15px;">${__("Proposal — {0}", [frappe.utils.escape_html(doc.name)])}</strong>
+								<strong style="font-size:15px;">${__("Proposal — {0}", [
+									frappe.utils.escape_html(doc.name),
+								])}</strong>
 								${doc.supplier_updated ? statusBadge(__("Updated")) : ""}
 							</div>
 							<button type="button" class="sp-btn" id="sp-view-prop-x">✕</button>
 						</div>
 						<div class="sp-onb-tabs">
-							<button type="button" class="sp-onb-tab is-current" data-vprop-tab="commercial">${__("Commercial")}</button>
+							<button type="button" class="sp-onb-tab is-current" data-vprop-tab="commercial">${__(
+								"Commercial"
+							)}</button>
 							<button type="button" class="sp-onb-tab" data-vprop-tab="technical">${__("Technical")}</button>
 						</div>
 						<div class="sp-onb-body">
 							<div id="sp-vprop-pane-commercial">
-								${doc.can_edit ? `<div class="sp-onb-grid" id="sp-vprop-comm-fields" style="margin-bottom:10px;"></div>` : readOnlyMetaHtml}
+								${
+									doc.can_edit
+										? `<div class="sp-onb-grid" id="sp-vprop-comm-fields" style="margin-bottom:10px;"></div>`
+										: readOnlyMetaHtml
+								}
 								<div class="sp-rfq-items-wrap">
 									<table class="sp-table" style="margin:0;">
-										<thead><tr><th>${__("Item")}</th><th>${__("Qty")}</th><th>${__("UOM")}</th><th style="text-align:right;">${__("Rate")}</th><th style="text-align:right;">${__("Amount")}</th></tr></thead>
+										<thead><tr><th>${__("Item")}</th><th>${__("Qty")}</th><th>${__(
+					"UOM"
+				)}</th><th style="text-align:right;">${__(
+					"Rate"
+				)}</th><th style="text-align:right;">${__("Amount")}</th></tr></thead>
 										<tbody>
 											${(doc.items || [])
 												.map(
 													(it) => `<tr>
-														<td><strong>${frappe.utils.escape_html(it.item_code)}</strong><div class="sp-card-sub">${frappe.utils.escape_html(it.item_name || "")}</div></td>
+														<td><strong>${frappe.utils.escape_html(
+															it.item_code
+														)}</strong><div class="sp-card-sub">${frappe.utils.escape_html(
+														it.item_name || ""
+													)}</div></td>
 														<td>${it.qty}</td>
 														<td>${frappe.utils.escape_html(it.uom || "")}</td>
 														<td style="text-align:right;">${
 															doc.can_edit
-																? `<input type="number" min="0" step="0.01" class="sp-rate-input sp-prop-rate" data-item-row="${frappe.utils.escape_html(it.name)}" value="${flt(it.rate)}">`
-																: `${frappe.utils.escape_html(doc.currency)} ${flt(it.rate).toFixed(2)}`
+																? `<input type="number" min="0" step="0.01" class="sp-rate-input sp-prop-rate" data-item-row="${frappe.utils.escape_html(
+																		it.name
+																  )}" value="${flt(it.rate)}">`
+																: `${frappe.utils.escape_html(
+																		doc.currency
+																  )} ${flt(it.rate).toFixed(2)}`
 														}</td>
-														<td style="text-align:right;"><strong>${frappe.utils.escape_html(doc.currency)} ${flt(it.amount).toFixed(2)}</strong></td>
-													</tr>`,
+														<td style="text-align:right;"><strong>${frappe.utils.escape_html(doc.currency)} ${flt(
+														it.amount
+													).toFixed(2)}</strong></td>
+													</tr>`
 												)
 												.join("")}
 										</tbody>
@@ -712,18 +887,34 @@ frappe.ready(() => {
 									doc.can_edit
 										? `<div id="sp-vprop-comm-terms" style="margin-top:10px;"></div>`
 										: doc.terms
-											? `<div style="margin-top:10px;"><div class="sp-kpi-label">${__("Commercial Terms / Notes")}</div><div style="padding:8px 10px;border:1px solid #e5e7eb;border-radius:8px;background:#f9fafb;font-size:12.5px;white-space:pre-wrap;">${frappe.utils.escape_html(doc.terms)}</div></div>`
-											: ""
+										? `<div style="margin-top:10px;"><div class="sp-kpi-label">${__(
+												"Terms & Conditions"
+										  )}</div><div style="padding:8px 10px;border:1px solid #e5e7eb;border-radius:8px;background:#f9fafb;font-size:12.5px;max-height:240px;overflow:auto;">${
+												frappe.dom?.sanitize_html
+													? frappe.dom.sanitize_html(doc.terms)
+													: doc.terms
+										  }</div></div>`
+										: ""
 								}
 							</div>
 							<div id="sp-vprop-pane-technical" style="display:none;">
-								${doc.can_edit_technical ? `<div class="sp-onb-grid" id="sp-vprop-tech-fields"></div>` : techReadOnlyHtml}
+								${
+									doc.can_edit_technical
+										? `<div class="sp-onb-grid" id="sp-vprop-tech-fields"></div>`
+										: techReadOnlyHtml
+								}
 							</div>
 						</div>
 						<div class="sp-onb-footer">
 							<button type="button" class="sp-btn" id="sp-vprop-close">${__("Close")}</button>
 							<button type="button" class="sp-btn" id="sp-vprop-switch">${__("Next: Technical")}</button>
-							${doc.can_edit ? `<button type="button" class="sp-btn sp-btn-primary" id="sp-vprop-save">${__("Update Proposal")}</button>` : ""}
+							${
+								doc.can_edit
+									? `<button type="button" class="sp-btn sp-btn-primary" id="sp-vprop-save">${__(
+											"Update Proposal"
+									  )}</button>`
+									: ""
+							}
 						</div>
 					</div>
 				`;
@@ -770,7 +961,7 @@ frappe.ready(() => {
 					ctrls.technical_proposal = makePortalAttachControl(
 						techFieldsEl,
 						__("Technical Proposal Attachment"),
-						doc.technical_proposal || "",
+						doc.technical_proposal || ""
 					);
 					ctrls.technical_notes = makeCtrl(techFieldsEl, {
 						fieldname: "technical_notes",
@@ -815,7 +1006,7 @@ frappe.ready(() => {
 							(inp) => ({
 								item_name_row: inp.dataset.itemRow,
 								rate: flt(inp.value),
-							}),
+							})
 						);
 						frappe.call({
 							method: "jabeen.api.supplier_portal.update_commercial_proposal",
@@ -859,21 +1050,29 @@ frappe.ready(() => {
 				const html = `
 					<div style="display:flex;justify-content:flex-start;flex-wrap:wrap;gap:16px;margin-bottom:12px;">
 						<div><strong>${__("Date")}:</strong> ${frappe.utils.escape_html(doc.transaction_date || "")}</div>
-						<div><strong>${__("Required By")}:</strong> ${frappe.utils.escape_html(doc.schedule_date || "-")}</div>
+						<div><strong>${__("Required By")}:</strong> ${frappe.utils.escape_html(
+					doc.schedule_date || "-"
+				)}</div>
 					</div>
 					<div class="sp-rfq-items-wrap">
 						<table class="sp-table" style="margin:0;">
-							<thead><tr><th>${__("Item")}</th><th>${__("Qty")}</th><th>${__("UOM")}</th><th>${__("Rate")}</th><th>${__("Amount")}</th></tr></thead>
+							<thead><tr><th>${__("Item")}</th><th>${__("Qty")}</th><th>${__("UOM")}</th><th>${__(
+					"Rate"
+				)}</th><th>${__("Amount")}</th></tr></thead>
 							<tbody>
 								${(doc.items || [])
 									.map(
 										(it) => `<tr>
-											<td><strong>${frappe.utils.escape_html(it.item_code)}</strong><div class="sp-card-sub">${frappe.utils.escape_html(it.item_name || "")}</div></td>
+											<td><strong>${frappe.utils.escape_html(
+												it.item_code
+											)}</strong><div class="sp-card-sub">${frappe.utils.escape_html(
+											it.item_name || ""
+										)}</div></td>
 											<td>${it.qty}</td>
 											<td>${frappe.utils.escape_html(it.uom || "")}</td>
 											<td>${frappe.utils.escape_html(doc.currency)} ${flt(it.rate).toFixed(2)}</td>
 											<td><strong>${frappe.utils.escape_html(doc.currency)} ${flt(it.amount).toFixed(2)}</strong></td>
-										</tr>`,
+										</tr>`
 									)
 									.join("")}
 							</tbody>
@@ -918,13 +1117,19 @@ frappe.ready(() => {
 									.map(
 										(it) => `
 									<tr>
-										<td><strong>${frappe.utils.escape_html(it.item_code)}</strong><div class="sp-card-sub">${frappe.utils.escape_html(it.item_name || "")}</div></td>
+										<td><strong>${frappe.utils.escape_html(
+											it.item_code
+										)}</strong><div class="sp-card-sub">${frappe.utils.escape_html(
+											it.item_name || ""
+										)}</div></td>
 										<td>${it.qty}</td>
 										<td>${frappe.utils.escape_html(it.uom || "")}</td>
 										<td style="text-align:right;">
-											<input type="number" min="0" step="0.01" class="sp-rate-input" data-rfq-item="${frappe.utils.escape_html(it.name)}" data-qty="${it.qty}" value="0">
+											<input type="number" min="0" step="0.01" class="sp-rate-input" data-rfq-item="${frappe.utils.escape_html(
+												it.name
+											)}" data-qty="${it.qty}" value="0">
 										</td>
-									</tr>`,
+									</tr>`
 									)
 									.join("")}
 							</tbody>
@@ -932,16 +1137,61 @@ frappe.ready(() => {
 					</div>
 				`;
 
+				const rfqTermsBlock =
+					rfq.payment_terms_template || rfq.incoterm || rfq.tc_name || rfq.terms
+						? `
+					<div style="margin-top:12px;padding:10px 12px;border:1px solid #e5e7eb;border-radius:8px;background:#f9fafb;">
+						<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:8px;font-size:12px;">
+							${
+								rfq.payment_terms_template
+									? `<div><span class="sp-muted">${__(
+											"Payment Terms"
+									  )}:</span> <strong>${frappe.utils.escape_html(
+											rfq.payment_terms_template
+									  )}</strong></div>`
+									: ""
+							}
+							${
+								rfq.incoterm
+									? `<div><span class="sp-muted">${__(
+											"Incoterm"
+									  )}:</span> <strong>${frappe.utils.escape_html(
+											rfq.incoterm
+									  )}</strong></div>`
+									: ""
+							}
+							${
+								rfq.tc_name
+									? `<div><span class="sp-muted">${__(
+											"Terms"
+									  )}:</span> <strong>${frappe.utils.escape_html(
+											rfq.tc_name
+									  )}</strong></div>`
+									: ""
+							}
+						</div>
+						${
+							rfq.terms
+								? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid #e5e7eb;font-size:12px;max-height:240px;overflow:auto;">${rfq.terms}</div>`
+								: ""
+						}
+					</div>`
+						: "";
+
 				const backdrop = document.createElement("div");
 				backdrop.className = "sp-onb-backdrop";
 				backdrop.innerHTML = `
 					<div class="sp-onb-modal">
 						<div class="sp-onb-header">
-							<strong style="font-size:15px;">${__("Submit Proposal — {0}", [frappe.utils.escape_html(rfq.name)])}</strong>
+							<strong style="font-size:15px;">${__("Submit Proposal — {0}", [
+								frappe.utils.escape_html(rfq.name),
+							])}</strong>
 							<button type="button" class="sp-btn" id="sp-prop-x">✕</button>
 						</div>
 						<div class="sp-onb-tabs">
-							<button type="button" class="sp-onb-tab is-current" data-prop-tab="commercial">${__("Commercial")}</button>
+							<button type="button" class="sp-onb-tab is-current" data-prop-tab="commercial">${__(
+								"Commercial"
+							)}</button>
 							<button type="button" class="sp-onb-tab" data-prop-tab="technical">${__("Technical")}</button>
 						</div>
 						<div class="sp-onb-body">
@@ -951,16 +1201,19 @@ frappe.ready(() => {
 									<div style="font-size:12.5px;font-weight:600;margin-bottom:6px;">${__("Item Rates")}</div>
 									${itemsTableHtml}
 								</div>
-								<div id="sp-prop-comm-terms" style="margin-top:12px;"></div>
+								${rfqTermsBlock}
 							</div>
 							<div id="sp-prop-pane-technical" style="display:none;">
 								<div class="sp-onb-grid" id="sp-prop-tech-fields"></div>
+								<div id="sp-prop-tech-notes" style="margin-top:12px;"></div>
 							</div>
 						</div>
 						<div class="sp-onb-footer">
 							<button type="button" class="sp-btn" id="sp-prop-cancel">${__("Cancel")}</button>
 							<button type="button" class="sp-btn" id="sp-prop-switch">${__("Next: Technical")}</button>
-							<button type="button" class="sp-btn sp-btn-primary" id="sp-prop-submit">${__("Submit Proposal")}</button>
+							<button type="button" class="sp-btn sp-btn-primary" id="sp-prop-submit">${__(
+								"Submit Proposal"
+							)}</button>
 						</div>
 					</div>
 				`;
@@ -979,8 +1232,8 @@ frappe.ready(() => {
 				};
 
 				const commFieldsEl = backdrop.querySelector("#sp-prop-comm-fields");
-				const commTermsEl = backdrop.querySelector("#sp-prop-comm-terms");
 				const techFieldsEl = backdrop.querySelector("#sp-prop-tech-fields");
+				const techNotesEl = backdrop.querySelector("#sp-prop-tech-notes");
 
 				const ctrls = {
 					quotation_number: makeCtrl(commFieldsEl, {
@@ -993,17 +1246,17 @@ frappe.ready(() => {
 						fieldtype: "Date",
 						label: __("Valid Till"),
 					}),
-					terms: makeCtrl(commTermsEl, {
-						fieldname: "terms",
-						fieldtype: "Small Text",
-						label: __("Commercial Terms / Notes"),
-					}),
+					commercial_proposal: makePortalAttachControl(
+						commFieldsEl,
+						__("Commercial Proposal (PDF) *"),
+						""
+					),
 					technical_proposal: makePortalAttachControl(
 						techFieldsEl,
-						__("Technical Proposal Attachment"),
-						"",
+						__("Technical Proposal (PDF) *"),
+						""
 					),
-					technical_notes: makeCtrl(techFieldsEl, {
+					technical_notes: makeCtrl(techNotesEl, {
 						fieldname: "technical_notes",
 						fieldtype: "Small Text",
 						label: __("Technical Notes"),
@@ -1039,12 +1292,25 @@ frappe.ready(() => {
 				};
 
 				backdrop.querySelector("#sp-prop-submit").onclick = () => {
+					const commPdf = (ctrls.commercial_proposal.get_value() || "").trim();
+					const techPdf = (ctrls.technical_proposal.get_value() || "").trim();
+					const isPdf = (u) => u && u.split("?")[0].toLowerCase().endsWith(".pdf");
+					if (!isPdf(commPdf)) {
+						frappe.msgprint(__("Commercial Proposal (PDF) attachment is required."));
+						switchTab("commercial");
+						return;
+					}
+					if (!isPdf(techPdf)) {
+						frappe.msgprint(__("Technical Proposal (PDF) attachment is required."));
+						switchTab("technical");
+						return;
+					}
 					const items = Array.from(backdrop.querySelectorAll(".sp-rate-input")).map(
 						(inp) => ({
 							rfq_item_name: inp.dataset.rfqItem,
 							qty: flt(inp.dataset.qty),
 							rate: flt(inp.value),
-						}),
+						})
 					);
 					frappe.call({
 						method: "jabeen.api.supplier_portal.submit_rfq_quotation",
@@ -1053,9 +1319,9 @@ frappe.ready(() => {
 							items,
 							quotation_number: ctrls.quotation_number.get_value() || "",
 							valid_till: ctrls.valid_till.get_value() || null,
-							technical_proposal: ctrls.technical_proposal.get_value() || null,
+							technical_proposal: techPdf,
+							commercial_proposal: commPdf,
 							technical_notes: ctrls.technical_notes.get_value() || "",
-							terms: ctrls.terms.get_value() || "",
 						},
 						freeze: true,
 						callback(res) {
@@ -1082,11 +1348,11 @@ frappe.ready(() => {
 		const ba = d.bank_account || {};
 		const stepStates = getStepStates(
 			(d.onboarding || {}).checklist,
-			(d.onboarding || {}).template_steps,
+			(d.onboarding || {}).template_steps
 		);
 		const stepIdx = Math.max(
 			0,
-			stepStates.findIndex((s) => s.step === stepNum),
+			stepStates.findIndex((s) => s.step === stepNum)
 		);
 		const activeStep = stepStates[stepIdx]
 			? stepStates[stepIdx].step
@@ -1196,9 +1462,11 @@ frappe.ready(() => {
 					${stepStates
 						.map(
 							(s, i) => `
-						<button type="button" class="sp-onb-tab ${s.step === activeStep ? "is-current" : s.done ? "is-done" : ""}" data-wiz-jump="${s.step}" title="${frappe.utils.escape_html(s.desc)}">
+						<button type="button" class="sp-onb-tab ${
+							s.step === activeStep ? "is-current" : s.done ? "is-done" : ""
+						}" data-wiz-jump="${s.step}" title="${frappe.utils.escape_html(s.desc)}">
 							${i + 1}. ${frappe.utils.escape_html(s.title)} ${s.done ? "✓" : ""}
-						</button>`,
+						</button>`
 						)
 						.join("")}
 				</div>
@@ -1206,8 +1474,12 @@ frappe.ready(() => {
 					<div class="sp-onb-grid" id="sp-onb-fields"></div>
 				</div>
 				<div class="sp-onb-footer">
-					<button type="button" class="sp-btn" id="sp-onb-back">${prevStep ? __("Back") : __("Close")}</button>
-					<button type="button" class="sp-btn sp-btn-primary" id="sp-onb-next">${nextWizStep ? __("Save & Next") : __("Finish Onboarding")}</button>
+					<button type="button" class="sp-btn" id="sp-onb-back">${
+						prevStep ? __("Back") : __("Close")
+					}</button>
+					<button type="button" class="sp-btn sp-btn-primary" id="sp-onb-next">${
+						nextWizStep ? __("Save & Next") : __("Finish Onboarding")
+					}</button>
 				</div>
 			</div>
 		`;
@@ -1215,20 +1487,39 @@ frappe.ready(() => {
 
 		const fieldsContainer = backdrop.querySelector("#sp-onb-fields");
 		const controls = {};
-		(stepFieldsMap[activeStep] || []).forEach((df) => {
-			const cell = document.createElement("div");
-			fieldsContainer.appendChild(cell);
-			const ctrl = frappe.ui.form.make_control({
-				df,
-				parent: cell,
-				render_input: true,
-			});
-			if (df.default !== undefined) {
-				ctrl.set_value(df.default);
+		const docControls = [];
+		if (activeStep === 4) {
+			const onbDocs = d.onboarding_documents || [];
+			if (!onbDocs.length) {
+				const note = document.createElement("div");
+				note.className = "sp-muted";
+				note.textContent = __("No additional onboarding documents are required.");
+				fieldsContainer.appendChild(note);
+			} else {
+				onbDocs.forEach((docRow) => {
+					const cell = document.createElement("div");
+					fieldsContainer.appendChild(cell);
+					const lbl = `${docRow.document_name}${docRow.mandatory ? " *" : ""}`;
+					const ctrl = makePortalAttachControl(cell, lbl, docRow.attachment || "");
+					docControls.push({ document_name: docRow.document_name, ctrl });
+				});
 			}
-			ctrl.refresh();
-			controls[df.fieldname] = ctrl;
-		});
+		} else {
+			(stepFieldsMap[activeStep] || []).forEach((df) => {
+				const cell = document.createElement("div");
+				fieldsContainer.appendChild(cell);
+				const ctrl = frappe.ui.form.make_control({
+					df,
+					parent: cell,
+					render_input: true,
+				});
+				if (df.default !== undefined) {
+					ctrl.set_value(df.default);
+				}
+				ctrl.refresh();
+				controls[df.fieldname] = ctrl;
+			});
+		}
 
 		const close = () => backdrop.remove();
 		backdrop.querySelector("#sp-onb-x").onclick = close;
@@ -1248,10 +1539,24 @@ frappe.ready(() => {
 			Object.entries(controls).forEach(([k, ctrl]) => {
 				values[k] = ctrl.get_value();
 			});
+			if (docControls.length) {
+				values.documents = docControls.map((dc) => ({
+					document_name: dc.document_name,
+					attachment: dc.ctrl.get_value() || "",
+				}));
+			}
 			frappe.call({
 				method: "jabeen.api.supplier_portal.update_supplier_onboarding",
 				args: values,
 				freeze: true,
+				error(err) {
+					console.error("Onboarding save error:", err);
+					frappe.msgprint(
+						__(
+							"Could not save onboarding details. Please check your inputs and try again."
+						)
+					);
+				},
 				callback(res) {
 					if (res.exc) return;
 					close();
@@ -1260,7 +1565,14 @@ frappe.ready(() => {
 						callback(refreshed) {
 							if (refreshed.message) {
 								state.data = refreshed.message;
-								render();
+								try {
+									render();
+								} catch (err) {
+									console.error("Supplier Portal render error:", err);
+									root.innerHTML = `<div class="sp-panel">${__(
+										"Unable to render Supplier Portal. Check browser console."
+									)}</div>`;
+								}
 							}
 							if (nextWizStep) {
 								openOnboardingModal(nextWizStep);

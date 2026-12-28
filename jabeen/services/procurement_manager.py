@@ -342,8 +342,8 @@ def submit_for_technical_evaluation(
 	te.workflow_state = "Awaiting Evaluation"
 	te.save(ignore_permissions=True)
 
-	sq.custom_technical_evaluation = te.name
-	sq.save(ignore_permissions=True)
+	frappe.db.set_value("Supplier Quotation", sq.name, "custom_technical_evaluation", te.name)
+	sq.reload()
 
 	return {"technical_evaluation": te.name, "modified": str(sq.modified)}
 
@@ -428,7 +428,11 @@ def link_technical_evaluation_to_supplier_quotation(doc, method=None):
 		return
 	if sq_vals.custom_technical_evaluation != doc.name:
 		frappe.db.set_value(
-			"Supplier Quotation", doc.supplier_quotation, "custom_technical_evaluation", doc.name, update_modified=False
+			"Supplier Quotation",
+			doc.supplier_quotation,
+			"custom_technical_evaluation",
+			doc.name,
+			update_modified=False,
 		)
 	has_evaluators = bool(doc.get("evaluator_group") or doc.get("assigned_evaluators"))
 	if has_evaluators:
@@ -456,7 +460,9 @@ def link_technical_evaluation_to_supplier_quotation(doc, method=None):
 def on_cancel_technical_evaluation(doc, method=None):
 	"""Mark cancelled Technical Evaluation as Cancelled and reset linked Supplier Quotation."""
 	doc.db_set("workflow_state", "Cancelled")
-	if not doc.get("supplier_quotation") or not frappe.db.exists("Supplier Quotation", doc.supplier_quotation):
+	if not doc.get("supplier_quotation") or not frappe.db.exists(
+		"Supplier Quotation", doc.supplier_quotation
+	):
 		return
 	sq_vals = frappe.db.get_value(
 		"Supplier Quotation",
@@ -468,7 +474,11 @@ def on_cancel_technical_evaluation(doc, method=None):
 		return
 	if sq_vals.custom_technical_evaluation == doc.name:
 		frappe.db.set_value(
-			"Supplier Quotation", doc.supplier_quotation, "custom_technical_evaluation", None, update_modified=False
+			"Supplier Quotation",
+			doc.supplier_quotation,
+			"custom_technical_evaluation",
+			None,
+			update_modified=False,
 		)
 		if sq_vals.workflow_state in (
 			"Awaiting Technical Evaluation",
@@ -547,9 +557,12 @@ def validate_supplier_quotation_evaluation(doc, method=None):
 				_("Technical Evaluation record is required before moving to Awaiting Technical Evaluation.")
 			)
 
-	if state in ("Awaiting Commercial Assignment", "Awaiting Commercial Committee", "Approved") or (
-		method == "before_submit" and has_active_workflow
-	):
+	if state in (
+		"Awaiting Commercial Assignment",
+		"Awaiting Commercial Committee",
+		"Awaiting CEO Approval",
+		"Approved",
+	) or (method == "before_submit" and has_active_workflow):
 		te_name = doc.get("custom_technical_evaluation")
 		if not te_name or not frappe.db.exists("Technical Evaluation", te_name):
 			frappe.throw(
@@ -565,23 +578,49 @@ def validate_supplier_quotation_evaluation(doc, method=None):
 				).format(te_name, te_state or "Pending")
 			)
 
-	if state in ("Awaiting Commercial Committee", "Approved"):
+	if state in ("Awaiting Commercial Committee", "Awaiting CEO Approval", "Approved"):
 		assigned_commercial = get_assigned_users_for_evaluation(
 			doc.get("custom_commercial_group"), doc.get("custom_commercial_evaluators")
 		)
 		if not assigned_commercial:
 			frappe.throw(_("Please assign a Commercial Committee / Group or Commercial Evaluators first."))
 
-		if state == "Approved" or method == "before_submit":
+		if state in ("Awaiting CEO Approval", "Approved") or method == "before_submit":
 			if not doc.get("custom_supplier_priority"):
-				frappe.throw(_("Please select a Priority before approving this Supplier Quotation."))
+				frappe.throw(_("Please select a Priority before submitting this Supplier Quotation."))
+
+		if state == "Awaiting CEO Approval":
 			user = frappe.session.user
 			if (
 				user
 				and user != "Administrator"
-				and not (set(frappe.get_roles(user)) & PROCUREMENT_FULL_ACCESS_ROLES)
+				and not (set(frappe.get_roles(user)) & (PROCUREMENT_FULL_ACCESS_ROLES | {"CEO"}))
 			):
 				if user not in assigned_commercial:
+					frappe.throw(
+						_(
+							"Only assigned Commercial Evaluators or Purchase Manager can submit for CEO Approval."
+						),
+						frappe.PermissionError,
+					)
+
+		if state == "Approved" or method == "before_submit":
+			user = frappe.session.user
+			if (
+				user
+				and user != "Administrator"
+				and "CEO" not in frappe.get_roles(user)
+				and "System Manager" not in frappe.get_roles(user)
+			):
+				if frappe.db.exists("Workflow State", "Awaiting CEO Approval"):
+					frappe.throw(
+						_("Only CEO can give final approval on Supplier Quotation."),
+						frappe.PermissionError,
+					)
+				if (
+					not (set(frappe.get_roles(user)) & PROCUREMENT_FULL_ACCESS_ROLES)
+					and user not in assigned_commercial
+				):
 					frappe.throw(
 						_(
 							"Only assigned Commercial Evaluators or Purchase Manager can approve this Supplier Quotation."
@@ -637,3 +676,251 @@ def handle_supplier_quotation_trash(doc, method=None):
 			)
 			te.cancel()
 		frappe.delete_doc("Technical Evaluation", row.name, ignore_permissions=True, force=True)
+
+
+def populate_purchase_request_reference(doc, method=None):
+	"""Auto-populate Purchase Request link on RFQ, Supplier Quotation, Technical Evaluation, and PO."""
+	if doc.doctype == "Technical Evaluation":
+		if not doc.get("purchase_request"):
+			pr = None
+			if doc.get("supplier_quotation") and frappe.db.exists(
+				"Supplier Quotation", doc.supplier_quotation
+			):
+				pr = frappe.db.get_value(
+					"Supplier Quotation Item",
+					{"parent": doc.supplier_quotation, "material_request": ["is", "set"]},
+					"material_request",
+				)
+			if (
+				not pr
+				and doc.get("request_for_quotation")
+				and frappe.db.exists("Request for Quotation", doc.request_for_quotation)
+			):
+				pr = frappe.db.get_value(
+					"Request for Quotation Item",
+					{"parent": doc.request_for_quotation, "material_request": ["is", "set"]},
+					"material_request",
+				)
+			if pr:
+				doc.purchase_request = pr
+		return
+
+	if frappe.get_meta(doc.doctype).has_field("custom_purchase_request"):
+		pr = next(
+			(row.get("material_request") for row in (doc.get("items") or []) if row.get("material_request")),
+			None,
+		)
+		if not pr and doc.doctype == "Purchase Order":
+			bo = next(
+				(row.get("blanket_order") for row in (doc.get("items") or []) if row.get("blanket_order")),
+				None,
+			)
+			if bo:
+				pr = frappe.db.get_value("Blanket Order", bo, "custom_purchase_request")
+		if pr:
+			doc.custom_purchase_request = pr
+
+
+def validate_rfq_requirements(doc, method=None):
+	"""Populate Purchase Request reference and enforce Valid Till deadline on RFQ."""
+	populate_purchase_request_reference(doc)
+	if not doc.get("custom_valid_till"):
+		frappe.throw(_("Valid Till deadline is mandatory on Request for Quotation."))
+
+
+def validate_rfq_not_expired_for_quotation(doc, method=None):
+	"""Block creating or editing Supplier Quotation against an expired RFQ."""
+	populate_purchase_request_reference(doc)
+	rfq_names = {
+		row.get("request_for_quotation")
+		for row in (doc.get("items") or [])
+		if row.get("request_for_quotation")
+	}
+	if not rfq_names:
+		return
+	today = frappe.utils.nowdate()
+	for rfq_name in rfq_names:
+		rfq_vals = frappe.db.get_value(
+			"Request for Quotation",
+			rfq_name,
+			["status", "custom_valid_till"],
+			as_dict=True,
+		)
+		if not rfq_vals:
+			continue
+		if rfq_vals.status == "Expired" or (
+			rfq_vals.custom_valid_till and str(rfq_vals.custom_valid_till) < today
+		):
+			frappe.throw(
+				_("Request for Quotation {0} has expired. Quotations cannot be created or updated.").format(
+					rfq_name
+				)
+			)
+
+
+def process_rfq_deadlines():
+	"""Daily scheduler: send 1-day-before RFQ deadline reminders and expire overdue RFQs."""
+	if not frappe.get_meta("Request for Quotation").has_field("custom_valid_till"):
+		return
+	today = frappe.utils.nowdate()
+	tomorrow = frappe.utils.add_days(today, 1)
+
+	# 1. Reminders 1 day before Valid Till
+	upcoming = frappe.get_all(
+		"Request for Quotation",
+		filters={
+			"docstatus": 1,
+			"status": ["not in", ["Cancelled", "Expired"]],
+			"custom_valid_till": tomorrow,
+			"custom_deadline_reminder_sent": 0,
+		},
+		fields=["name", "owner", "custom_valid_till"],
+	)
+	for rfq in upcoming:
+		quoted_suppliers = set(
+			frappe.db.sql(
+				"""
+				SELECT DISTINCT sq.supplier
+				FROM `tabSupplier Quotation` sq
+				INNER JOIN `tabSupplier Quotation Item` sqi ON sqi.parent = sq.name
+				WHERE sq.docstatus < 2 AND sqi.request_for_quotation = %s
+				""",
+				(rfq.name,),
+				pluck=True,
+			)
+		)
+		invited = frappe.get_all(
+			"Request for Quotation Supplier",
+			filters={"parent": rfq.name, "parenttype": "Request for Quotation"},
+			fields=["supplier", "email_id"],
+		)
+		for sup in invited:
+			if sup.supplier in quoted_suppliers or not sup.email_id:
+				continue
+			frappe.sendmail(
+				recipients=[sup.email_id],
+				subject=_("Reminder: RFQ {0} Deadline Tomorrow ({1})").format(
+					rfq.name, rfq.custom_valid_till
+				),
+				message=_("Please submit your quotation for Request for Quotation {0} before {1}.").format(
+					rfq.name, rfq.custom_valid_till
+				),
+				delayed=True,
+			)
+		if rfq.owner and frappe.db.exists("User", rfq.owner):
+			frappe.get_doc(
+				{
+					"doctype": "Notification Log",
+					"for_user": rfq.owner,
+					"type": "Alert",
+					"document_type": "Request for Quotation",
+					"document_name": rfq.name,
+					"subject": _("RFQ {0} deadline is tomorrow ({1})").format(
+						rfq.name, rfq.custom_valid_till
+					),
+				}
+			).insert(ignore_permissions=True)
+		frappe.db.set_value(
+			"Request for Quotation", rfq.name, "custom_deadline_reminder_sent", 1, update_modified=False
+		)
+
+	# 2. Expire RFQs past Valid Till
+	overdue = frappe.get_all(
+		"Request for Quotation",
+		filters={
+			"docstatus": 1,
+			"status": ["not in", ["Cancelled", "Expired"]],
+			"custom_valid_till": ["<", today],
+		},
+		pluck="name",
+	)
+	for rfq_name in overdue:
+		frappe.db.set_value("Request for Quotation", rfq_name, "status", "Expired", update_modified=False)
+
+
+@frappe.whitelist()
+def make_blanket_order(source_name: str, target_doc=None):
+	"""Map an approved Supplier Quotation into a Purchasing Blanket Order."""
+	from frappe.model.mapper import get_mapped_doc
+
+	def set_missing_values(source, target):
+		target.blanket_order_type = "Purchasing"
+		target.custom_supplier_quotation = source.name
+		pr = source.get("custom_purchase_request") or next(
+			(r.get("material_request") for r in (source.get("items") or []) if r.get("material_request")),
+			None,
+		)
+		if pr:
+			target.custom_purchase_request = pr
+		target.from_date = source.transaction_date or frappe.utils.nowdate()
+		target.to_date = source.valid_till or frappe.utils.add_months(target.from_date, 12)
+		target.tc_name = source.tc_name
+		target.terms = source.terms
+
+	return get_mapped_doc(
+		"Supplier Quotation",
+		source_name,
+		{
+			"Supplier Quotation": {
+				"doctype": "Blanket Order",
+				"field_map": {
+					"supplier": "supplier",
+					"company": "company",
+				},
+			},
+			"Supplier Quotation Item": {
+				"doctype": "Blanket Order Item",
+				"field_map": {
+					"item_code": "item_code",
+					"item_name": "item_name",
+					"qty": "qty",
+					"rate": "rate",
+				},
+			},
+		},
+		target_doc,
+		set_missing_values,
+	)
+
+
+def set_purchase_order_defaults_and_validate(doc, method=None):
+	"""Default PO Type from Purchase Request, propagate PR, and enforce PO End User / Buyer workflow."""
+	populate_purchase_request_reference(doc)
+
+	if not doc.get("custom_po_type") and doc.get("custom_purchase_request"):
+		req_type = frappe.db.get_value("Material Request", doc.custom_purchase_request, "jabeen_request_type")
+		if req_type == "Service":
+			doc.custom_po_type = "PO Service"
+		elif req_type == "Material":
+			doc.custom_po_type = "PO Material"
+
+	state = doc.get("workflow_state") or ""
+	user = frappe.session.user
+	is_admin = not user or user == "Administrator" or "System Manager" in frappe.get_roles(user)
+
+	if state == "Awaiting User Confirmation":
+		end_user = doc.get("custom_end_user")
+		if not end_user:
+			frappe.throw(_("Please select an End User before sending Purchase Order for User Confirmation."))
+		if not doc.is_new():
+			frappe.share.add("Purchase Order", doc.name, end_user, read=1, write=1, notify=1)
+
+	if state == "Awaiting Buyer" and doc.has_value_changed("workflow_state"):
+		prev_state = (doc.get_doc_before_save() or {}).get("workflow_state")
+		if prev_state == "Awaiting User Confirmation" and not is_admin:
+			if user != doc.get("custom_end_user"):
+				frappe.throw(
+					_("Only the assigned End User ({0}) can confirm this Purchase Order.").format(
+						doc.get("custom_end_user")
+					),
+					frappe.PermissionError,
+				)
+
+	if state == "Awaiting Direct Manager" and doc.has_value_changed("workflow_state") and not is_admin:
+		if not (set(frappe.get_roles(user)) & {"Buyer", "Purchase Manager"}):
+			frappe.throw(
+				_(
+					"Only the assigned Buyer or Purchase Manager can send this Purchase Order to Direct Manager."
+				),
+				frappe.PermissionError,
+			)

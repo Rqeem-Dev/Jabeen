@@ -21,6 +21,7 @@
   "section_break_references",
   "supplier_quotation",
   "request_for_quotation",
+  "purchase_request",
   "column_break_references",
   "company",
   "buyer",
@@ -116,6 +117,15 @@
    "in_standard_filter": 1,
    "label": "Request for Quotation",
    "options": "Request for Quotation",
+   "read_only": 1
+  },
+  {
+   "fieldname": "purchase_request",
+   "fieldtype": "Link",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Purchase Request",
+   "options": "Material Request",
    "read_only": 1
   },
   {

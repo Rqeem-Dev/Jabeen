@@ -8,26 +8,38 @@ frappe.ui.form.on("Supplier Quotation", {
 		if (is_commercial_only) {
 			frm.set_df_property("custom_technical_evaluation", "hidden", 1);
 		}
+		if (frm.doc.docstatus === 1) {
+			frm.add_custom_button(
+				__("Blanket Order"),
+				() => {
+					frappe.model.open_mapped_doc({
+						method: "jabeen.services.procurement_manager.make_blanket_order",
+						frm,
+					});
+				},
+				__("Create")
+			);
+		}
 		if (!frm.is_new() && frm.doc.workflow_state === "Draft") {
 			frappe.db
 				.get_value(
 					"Technical Evaluation",
 					{ supplier_quotation: frm.doc.name, docstatus: ["<", 2] },
-					"name",
+					"name"
 				)
 				.then((r) => {
 					if (r && r.message && r.message.name) {
 						frm.page.remove_inner_button(
 							__("Create Technical Proposal"),
-							__("Actions"),
+							__("Actions")
 						);
 						frm.set_df_property("custom_technical_evaluation", "hidden", 0);
 						frm.set_value("custom_technical_evaluation", r.message.name);
 						frm.dashboard.set_headline(
 							__(
 								"Technical Evaluation {0} already exists — Awaiting Technical Evaluation.",
-								[r.message.name],
-							),
+								[r.message.name]
+							)
 						);
 					}
 				});
@@ -112,8 +124,8 @@ function open_technical_evaluation_dialog(frm) {
 				if (!values.evaluator_group && !users.length) {
 					frappe.msgprint(
 						__(
-							"Please assign a Technical Evaluator Group or at least one Technical Evaluator.",
-						),
+							"Please assign a Technical Evaluator Group or at least one Technical Evaluator."
+						)
 					);
 					return;
 				}
@@ -177,8 +189,8 @@ function open_assign_technical_evaluator_dialog(frm) {
 				if (!values.evaluator_group && !users.length) {
 					frappe.msgprint(
 						__(
-							"Please assign a Technical Evaluator Group or at least one Technical Evaluator.",
-						),
+							"Please assign a Technical Evaluator Group or at least one Technical Evaluator."
+						)
 					);
 					return;
 				}
@@ -242,8 +254,8 @@ function open_commercial_assignment_dialog(frm) {
 				if (!values.commercial_group && !users.length) {
 					frappe.msgprint(
 						__(
-							"Please select a Commercial Committee / Group or at least one Commercial Evaluator.",
-						),
+							"Please select a Commercial Committee / Group or at least one Commercial Evaluator."
+						)
 					);
 					return;
 				}
@@ -309,7 +321,10 @@ function open_priority_approval_dialog(frm) {
 				}
 				resolved = true;
 				d.hide();
-				frm.set_value("custom_supplier_priority", values.priority).then(() => resolve());
+				frm.set_value("custom_supplier_priority", values.priority)
+					.then(() => frm.save())
+					.then(() => resolve())
+					.catch(() => reject());
 			},
 		});
 		d.onhide = () => {

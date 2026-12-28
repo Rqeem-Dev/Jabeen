@@ -16,7 +16,11 @@ class TestProcurementEvaluation(UnitTestCase):
 	def setUp(self):
 		super().setUp()
 		self.company = frappe.db.get_value("Company", {}, "name")
-		self.supplier = frappe.db.get_value("Supplier", {}, "name")
+		self.supplier = frappe.db.get_value("Supplier", {"disabled": 0}, "name") or frappe.db.get_value(
+			"Supplier", {}, "name"
+		)
+		if frappe.db.get_value("Supplier", self.supplier, "disabled"):
+			frappe.db.set_value("Supplier", self.supplier, {"disabled": 0, "workflow_state": "Approved"})
 		self.item = frappe.db.get_value("Item", {"disabled": 0, "is_purchase_item": 1}, "name")
 		if not self.item:
 			self.item = frappe.db.get_value("Item", {"disabled": 0}, "name")
@@ -160,6 +164,12 @@ class TestProcurementEvaluation(UnitTestCase):
 
 		sq.reload()
 		sq.custom_supplier_priority = "1 - Priority 1 (Highest)"
+		sq.workflow_state = "Awaiting CEO Approval"
+		sq.save(ignore_permissions=True)
+
+		ceo_email = self._ensure_user("test_ceo_proc@example.com", ["CEO", "Purchase Manager"])
+		frappe.set_user(ceo_email)
+		sq.reload()
 		sq.workflow_state = "Approved"
 		sq.submit()
 		self.assertEqual(sq.docstatus, 1)
@@ -236,7 +246,7 @@ class TestProcurementEvaluation(UnitTestCase):
 		res = submit_for_technical_evaluation(
 			supplier_quotation=sq.name,
 			technical_proposal="/files/tech_del_test.pdf",
-			assigned_evaluators=["test_eval_tech@example.com"],
+			assigned_evaluators=[self.tech_eval_1],
 			technical_notes="Delete cascade test",
 		)
 		te_name = res["technical_evaluation"]

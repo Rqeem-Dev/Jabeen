@@ -42,7 +42,10 @@ frappe.ui.form.on("Technical Evaluation", {
 					Promise.all([
 						frm.set_value("working_sheet", values.working_sheet),
 						frm.set_value("justification", values.justification.trim()),
-					]).then(() => resolve());
+					])
+						.then(() => frm.save())
+						.then(() => resolve())
+						.catch(() => reject());
 				},
 			});
 			d.onhide = () => {

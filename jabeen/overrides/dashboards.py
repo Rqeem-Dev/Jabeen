@@ -4,12 +4,23 @@ from frappe import _
 
 
 def extend_material_request_dashboard(data):
+	non_standard = dict(data.get("non_standard_fieldnames") or {})
+	non_standard["Technical Evaluation"] = "purchase_request"
+	non_standard["Blanket Order"] = "custom_purchase_request"
+	data["non_standard_fieldnames"] = non_standard
+
 	internal_links = dict(data.get("internal_links") or {})
 	internal_links["Service Request"] = "jabeen_source_service_request"
 	internal_links["Task"] = "jabeen_source_task"
 	data["internal_links"] = internal_links
 
 	transactions = list(data.get("transactions") or [])
+	transactions.append(
+		{
+			"label": _("Procurement"),
+			"items": ["Technical Evaluation", "Blanket Order"],
+		}
+	)
 	transactions.append(
 		{
 			"label": _("Internal Service"),

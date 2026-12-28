@@ -255,3 +255,23 @@ def has_supplier_quotation_permission(doc, ptype="read", user=None) -> bool:
 		doc.get("custom_commercial_group"), doc.get("custom_commercial_evaluators")
 	)
 	return user in assigned
+
+
+def get_purchase_order_permission_query_conditions(user: str | None = None) -> str:
+	user = user or frappe.session.user
+	if not user or user == "Administrator":
+		return ""
+	roles = set(frappe.get_roles(user))
+	if roles & (EVAL_FULL_ACCESS_ROLES | {"Buyer", "Direct Manager", "Section Head", "CEO", "Purchase User"}):
+		return ""
+	return f"`tabPurchase Order`.`custom_end_user` = {frappe.db.escape(user)}"
+
+
+def has_purchase_order_permission(doc, ptype="read", user=None) -> bool:
+	user = user or frappe.session.user
+	if not user or user == "Administrator":
+		return True
+	roles = set(frappe.get_roles(user))
+	if roles & (EVAL_FULL_ACCESS_ROLES | {"Buyer", "Direct Manager", "Section Head", "CEO", "Purchase User"}):
+		return True
+	return doc.get("custom_end_user") == user and ptype in ("read", "write")

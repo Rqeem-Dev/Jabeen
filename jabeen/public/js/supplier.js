@@ -1,6 +1,20 @@
 frappe.ui.form.on("Supplier", {
 	refresh(frm) {
 		if (frm.is_new()) {
+			if (!frm.doc.custom_onboarding_template) {
+				frappe.db
+					.get_value("Supplier Onboarding Template", { is_default: 1 }, "name")
+					.then((r) => {
+						if (
+							r &&
+							r.message &&
+							r.message.name &&
+							!frm.doc.custom_onboarding_template
+						) {
+							frm.set_value("custom_onboarding_template", r.message.name);
+						}
+					});
+			}
 			return;
 		}
 		const can_invite =
@@ -53,7 +67,9 @@ frappe.ui.form.on("Supplier", {
 							}
 							d.hide();
 							frappe.show_alert({
-								message: __("Portal user {0} linked with Supplier role.", [r.message.user]),
+								message: __("Portal user {0} linked with Supplier role.", [
+									r.message.user,
+								]),
 								indicator: "green",
 							});
 							frm.reload_doc();

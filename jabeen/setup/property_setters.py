@@ -267,4 +267,22 @@ APP_OWNED_PROPERTY_SETTERS: list[dict] = [
 		"property_type": "Check",
 		"module": "Jabeen",
 	},
+	{
+		"doc_type": "Supplier",
+		"doctype_or_field": "DocField",
+		"field_name": "disabled",
+		"property": "default",
+		"value": "1",
+		"property_type": "Text",
+		"module": "Jabeen",
+	},
+	{
+		"doc_type": "Request for Quotation",
+		"doctype_or_field": "DocField",
+		"field_name": "status",
+		"property": "options",
+		"value": "Draft\nSubmitted\nCancelled\nExpired",
+		"property_type": "Text",
+		"module": "Jabeen",
+	},
 ]

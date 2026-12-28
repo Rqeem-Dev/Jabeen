@@ -84,12 +84,25 @@ def _get_primary_address(supplier: str) -> dict:
 	if not primary_addr or not frappe.db.exists("Address", primary_addr):
 		return {}
 
-	return frappe.db.get_value(
-		"Address",
-		primary_addr,
-		["name", "address_line1", "address_line2", "city", "county", "state", "pincode", "country", "phone"],
-		as_dict=True,
-	) or {}
+	return (
+		frappe.db.get_value(
+			"Address",
+			primary_addr,
+			[
+				"name",
+				"address_line1",
+				"address_line2",
+				"city",
+				"county",
+				"state",
+				"pincode",
+				"country",
+				"phone",
+			],
+			as_dict=True,
+		)
+		or {}
+	)
 
 
 def _get_default_bank_account(supplier: str) -> dict:
@@ -104,12 +117,15 @@ def _get_default_bank_account(supplier: str) -> dict:
 	if not default_ba or not frappe.db.exists("Bank Account", default_ba):
 		return {}
 
-	return frappe.db.get_value(
-		"Bank Account",
-		default_ba,
-		["name", "account_name", "bank", "bank_account_no", "iban", "branch_code"],
-		as_dict=True,
-	) or {}
+	return (
+		frappe.db.get_value(
+			"Bank Account",
+			default_ba,
+			["name", "account_name", "bank", "bank_account_no", "iban", "branch_code"],
+			as_dict=True,
+		)
+		or {}
+	)
 
 
 def _get_portal_master_lists() -> tuple[list[str], list[str], list[str]]:
@@ -172,10 +188,53 @@ def _get_supplier_template_steps(supplier_doc) -> list[int]:
 		num = STEP_KEY_TO_NUM.get(row.step_name)
 		if num and num not in steps:
 			steps.append(num)
+	if (
+		4 not in steps
+		and frappe.db.exists("DocType", "Supplier Onboarding Document")
+		and frappe.db.exists(
+			"Supplier Onboarding Document",
+			{"parent": template_name, "parenttype": "Supplier Onboarding Template"},
+		)
+	):
+		steps.append(4)
 	return steps or [1, 2, 3, 4]
 
 
-def _compute_onboarding_progress(supplier_doc, cr_fieldname: str | None, address: dict, bank_account: dict) -> dict:
+def _get_template_onboarding_documents(supplier_doc) -> list[dict]:
+	"""Return required onboarding documents from the Supplier's Onboarding Template + any uploaded URLs."""
+	if not frappe.db.exists("DocType", "Supplier Onboarding Document"):
+		return []
+	template_name = supplier_doc.get("custom_onboarding_template") or frappe.db.get_value(
+		"Supplier Onboarding Template", {"is_default": 1}, "name"
+	)
+	if not template_name or not frappe.db.exists("Supplier Onboarding Template", template_name):
+		return []
+	tpl_docs = frappe.get_all(
+		"Supplier Onboarding Document",
+		filters={"parent": template_name, "parenttype": "Supplier Onboarding Template"},
+		fields=["document_name", "mandatory"],
+		order_by="idx asc",
+	)
+	uploads = {}
+	raw_uploads = supplier_doc.get("custom_onboarding_uploads")
+	if raw_uploads:
+		try:
+			uploads = json.loads(raw_uploads) or {}
+		except Exception:
+			uploads = {}
+	return [
+		{
+			"document_name": row.document_name,
+			"mandatory": cint(row.mandatory),
+			"attachment": uploads.get(row.document_name, ""),
+		}
+		for row in tpl_docs
+	]
+
+
+def _compute_onboarding_progress(
+	supplier_doc, cr_fieldname: str | None, address: dict, bank_account: dict
+) -> dict:
 	cr_val = supplier_doc.get(cr_fieldname) if cr_fieldname else None
 	template_steps = _get_supplier_template_steps(supplier_doc)
 	has_addr = bool(
@@ -184,6 +243,13 @@ def _compute_onboarding_progress(supplier_doc, cr_fieldname: str | None, address
 		and address.get("city")
 		and (address.get("county") or address.get("city"))
 		and address.get("pincode")
+	)
+	doc_rows = _get_template_onboarding_documents(supplier_doc)
+	mandatory_docs = [d for d in doc_rows if cint(d.get("mandatory"))]
+	docs_done = (
+		all(bool((d.get("attachment") or "").strip()) for d in mandatory_docs)
+		if mandatory_docs
+		else all(bool((d.get("attachment") or "").strip()) for d in doc_rows)
 	)
 	all_items = [
 		{
@@ -218,16 +284,29 @@ def _compute_onboarding_progress(supplier_doc, cr_fieldname: str | None, address
 			"label": _("Bank Account & IBAN"),
 			"description": _("Bank Name, Account Number & IBAN"),
 			"done": bool(
-				bank_account.get("bank")
-				and (bank_account.get("iban") or bank_account.get("bank_account_no"))
+				bank_account.get("bank") and (bank_account.get("iban") or bank_account.get("bank_account_no"))
 			),
+		},
+		{
+			"step": 4,
+			"label": _("Onboarding Documents"),
+			"description": _("Upload required company & compliance documents"),
+			"done": docs_done,
 		},
 	]
 	checklist = [item for item in all_items if item["step"] in template_steps]
 	completed = sum(1 for item in checklist if item["done"])
 	total = len(checklist)
 	pct = round((completed / total) * 100) if total else 0
-	status = "Completed" if completed == total else ("In Progress" if completed > 0 else "Pending")
+	current_state = (supplier_doc.get("workflow_state") or "").strip()
+	if current_state == "Approved":
+		status = "Approved"
+	elif completed == total and total > 0:
+		status = "Awaiting Confirmation"
+	elif completed > 0:
+		status = "In Progress"
+	else:
+		status = "Pending"
 	return {
 		"percentage": pct,
 		"completed_steps": completed,
@@ -304,10 +383,14 @@ def get_supplier_portal_data() -> dict:
 
 	open_rfqs = []
 	if rfq_names:
+		rfq_meta = frappe.get_meta("Request for Quotation")
+		rfq_fields = ["name", "company", "transaction_date", "status", "message_for_supplier"]
+		if rfq_meta.has_field("custom_valid_till"):
+			rfq_fields.append("custom_valid_till")
 		rfqs = frappe.get_all(
 			"Request for Quotation",
 			filters={"name": ["in", rfq_names]},
-			fields=["name", "company", "transaction_date", "status", "message_for_supplier"],
+			fields=rfq_fields,
 			order_by="transaction_date desc",
 		)
 		for rfq in rfqs:
@@ -317,6 +400,10 @@ def get_supplier_portal_data() -> dict:
 				_portal_proposal_stage(linked_sq.get("workflow_state"), linked_sq.status)
 				if linked_sq
 				else None
+			)
+			rfq["is_expired"] = bool(
+				rfq.status == "Expired"
+				or (rfq.get("custom_valid_till") and str(rfq.get("custom_valid_till")) < nowdate())
 			)
 			open_rfqs.append(rfq)
 
@@ -356,15 +443,22 @@ def get_supplier_portal_data() -> dict:
 	purchase_invoices = frappe.get_all(
 		"Purchase Invoice",
 		filters={"supplier": supplier_name, "docstatus": 1},
-		fields=["name", "company", "posting_date", "due_date", "grand_total", "outstanding_amount", "currency", "status"],
+		fields=[
+			"name",
+			"company",
+			"posting_date",
+			"due_date",
+			"grand_total",
+			"outstanding_amount",
+			"currency",
+			"status",
+		],
 		order_by="posting_date desc",
 		limit=50,
 	)
 
 	supplier_status = (
-		"Disabled"
-		if cint(supplier_doc.disabled)
-		else ("On Hold" if cint(supplier_doc.on_hold) else "Active")
+		"Disabled" if cint(supplier_doc.disabled) else ("On Hold" if cint(supplier_doc.on_hold) else "Active")
 	)
 	pending_proposals = sum(
 		1
@@ -382,6 +476,8 @@ def get_supplier_portal_data() -> dict:
 
 	banks, countries, saudi_cities = _get_portal_master_lists()
 
+	onboarding_docs = _get_template_onboarding_documents(supplier_doc)
+
 	return {
 		"supplier": {
 			"name": supplier_doc.name,
@@ -393,11 +489,12 @@ def get_supplier_portal_data() -> dict:
 			"tax_id": supplier_doc.tax_id,
 			"cr_no": supplier_doc.get(cr_fieldname) if cr_fieldname else "",
 			"has_cr_field": bool(cr_fieldname),
-			"custom_onboarding_status": supplier_doc.get("custom_onboarding_status") or onboarding["status"],
+			"workflow_state": supplier_doc.get("workflow_state") or onboarding["status"],
 		},
 		"address": address,
 		"bank_account": bank_account,
 		"onboarding": onboarding,
+		"onboarding_documents": onboarding_docs,
 		"banks": banks,
 		"countries": countries,
 		"saudi_cities": saudi_cities,
@@ -425,8 +522,12 @@ def get_supplier_portal_data() -> dict:
 def get_rfq_details(rfq_name: str) -> dict:
 	"""Return RFQ items for the invited Supplier."""
 	supplier_name = _get_portal_supplier()
-	if not frappe.db.exists("Request for Quotation Supplier", {"parent": rfq_name, "supplier": supplier_name}):
-		frappe.throw(_("You are not invited to Request for Quotation {0}.").format(rfq_name), frappe.PermissionError)
+	if not frappe.db.exists(
+		"Request for Quotation Supplier", {"parent": rfq_name, "supplier": supplier_name}
+	):
+		frappe.throw(
+			_("You are not invited to Request for Quotation {0}.").format(rfq_name), frappe.PermissionError
+		)
 
 	rfq = frappe.get_doc("Request for Quotation", rfq_name)
 	if rfq.docstatus != 1:
@@ -437,6 +538,10 @@ def get_rfq_details(rfq_name: str) -> dict:
 		"company": rfq.company,
 		"transaction_date": str(rfq.transaction_date),
 		"message_for_supplier": rfq.message_for_supplier or "",
+		"payment_terms_template": rfq.get("custom_payment_terms_template") or "",
+		"incoterm": rfq.get("incoterm") or "",
+		"tc_name": rfq.get("tc_name") or "",
+		"terms": rfq.get("terms") or "",
 		"items": [
 			{
 				"name": row.name,
@@ -484,6 +589,14 @@ def upload_portal_file() -> dict:
 	return {"file_url": file_doc.file_url, "file_name": file_doc.file_name}
 
 
+def _validate_pdf_attachment(file_url: str | None, label: str) -> None:
+	if not (file_url or "").strip():
+		frappe.throw(_("{0} (PDF) is required before submitting.").format(label))
+	clean = file_url.split("?")[0].strip().lower()
+	if not clean.endswith(".pdf"):
+		frappe.throw(_("{0} must be a PDF file (.pdf).").format(label))
+
+
 @frappe.whitelist()
 def submit_rfq_quotation(
 	rfq_name: str,
@@ -491,17 +604,31 @@ def submit_rfq_quotation(
 	valid_till: str | None = None,
 	quotation_number: str | None = None,
 	technical_proposal: str | None = None,
+	commercial_proposal: str | None = None,
 	technical_notes: str | None = None,
 	terms: str | None = None,
 ) -> dict:
-	"""Create Commercial Proposal (Supplier Quotation) + optional Technical Evaluation from an invited RFQ."""
+	"""Create Commercial Proposal (Supplier Quotation) + Technical Evaluation from an invited RFQ."""
 	supplier_name = _get_portal_supplier()
-	if not frappe.db.exists("Request for Quotation Supplier", {"parent": rfq_name, "supplier": supplier_name}):
-		frappe.throw(_("You are not invited to Request for Quotation {0}.").format(rfq_name), frappe.PermissionError)
+	if not frappe.db.exists(
+		"Request for Quotation Supplier", {"parent": rfq_name, "supplier": supplier_name}
+	):
+		frappe.throw(
+			_("You are not invited to Request for Quotation {0}.").format(rfq_name), frappe.PermissionError
+		)
 
 	rfq = frappe.get_doc("Request for Quotation", rfq_name)
 	if rfq.docstatus != 1:
 		frappe.throw(_("Request for Quotation {0} is not open.").format(rfq_name))
+	if rfq.status == "Expired" or (
+		rfq.get("custom_valid_till") and str(rfq.get("custom_valid_till")) < nowdate()
+	):
+		frappe.throw(
+			_("Request for Quotation {0} has expired. Quotation submission is closed.").format(rfq_name)
+		)
+
+	_validate_pdf_attachment(technical_proposal, _("Technical Proposal"))
+	_validate_pdf_attachment(commercial_proposal, _("Commercial Proposal"))
 
 	if isinstance(items, str):
 		items = json.loads(items)
@@ -519,6 +646,16 @@ def submit_rfq_quotation(
 		sq.quotation_number = quotation_number
 	if terms:
 		sq.terms = terms
+	elif rfq.get("terms"):
+		sq.terms = rfq.get("terms")
+	if rfq.get("tc_name") and frappe.get_meta("Supplier Quotation").has_field("tc_name"):
+		sq.tc_name = rfq.get("tc_name")
+	if rfq.get("custom_payment_terms_template") and frappe.get_meta("Supplier Quotation").has_field(
+		"payment_terms_template"
+	):
+		sq.payment_terms_template = rfq.get("custom_payment_terms_template")
+	if frappe.get_meta("Supplier Quotation").has_field("custom_commercial_proposal"):
+		sq.custom_commercial_proposal = commercial_proposal
 
 	for item_row in items:
 		rfq_item = rfq_item_map.get(item_row.get("rfq_item_name"))
@@ -580,6 +717,34 @@ def submit_rfq_quotation(
 	}
 
 
+def _notify_procurement_onboarding_submission(supplier_doc) -> None:
+	"""Notify Purchase Manager / Purchase Master Manager when a Supplier submits onboarding."""
+	users = frappe.db.sql(
+		"""
+		SELECT DISTINCT u.name
+		FROM `tabUser` u
+		INNER JOIN `tabHas Role` hr ON hr.parent = u.name AND hr.parenttype = 'User'
+		WHERE u.enabled = 1
+		  AND u.name NOT IN ('Administrator', 'Guest')
+		  AND hr.role IN ('Purchase Manager', 'Purchase Master Manager')
+		""",
+		pluck=True,
+	)
+	for user in users:
+		frappe.get_doc(
+			{
+				"doctype": "Notification Log",
+				"for_user": user,
+				"type": "Alert",
+				"document_type": "Supplier",
+				"document_name": supplier_doc.name,
+				"subject": _("Supplier {0} onboarding is Awaiting Confirmation").format(
+					supplier_doc.supplier_name
+				),
+			}
+		).insert(ignore_permissions=True)
+
+
 @frappe.whitelist()
 def update_supplier_onboarding(
 	tax_id: str | None = None,
@@ -596,87 +761,133 @@ def update_supplier_onboarding(
 	bank_name: str | None = None,
 	bank_account_no: str | None = None,
 	iban: str | None = None,
+	documents=None,
 ) -> dict:
-	"""Update Supplier VAT/CR, standard National Address, and standard Bank Account."""
+	"""Update Supplier VAT/CR, standard National Address, Bank Account, and Onboarding Documents."""
 	supplier_name = _get_portal_supplier()
-	supplier_doc = frappe.get_doc("Supplier", supplier_name)
-	cr_fieldname = _get_cr_fieldname()
+	prev_user = frappe.session.user
+	try:
+		frappe.set_user("Administrator")
+		supplier_doc = frappe.get_doc("Supplier", supplier_name)
+		cr_fieldname = _get_cr_fieldname()
 
-	if tax_id is not None:
-		supplier_doc.tax_id = tax_id.strip()
-	if cr_fieldname and cr_no is not None:
-		supplier_doc.set(cr_fieldname, cr_no.strip())
-	if country:
-		supplier_doc.country = country
-	if website is not None:
-		supplier_doc.website = website.strip()
+		if documents:
+			if isinstance(documents, str):
+				documents = json.loads(documents)
+			existing_uploads = {}
+			if supplier_doc.get("custom_onboarding_uploads"):
+				try:
+					existing_uploads = json.loads(supplier_doc.custom_onboarding_uploads) or {}
+				except Exception:
+					existing_uploads = {}
+			for d in documents or []:
+				doc_name = (d.get("document_name") or "").strip()
+				att = (d.get("attachment") or "").strip()
+				if doc_name:
+					existing_uploads[doc_name] = att
+					if att:
+						file_name = frappe.db.get_value("File", {"file_url": att}, "name")
+						if file_name:
+							frappe.db.set_value(
+								"File",
+								file_name,
+								{"attached_to_doctype": "Supplier", "attached_to_name": supplier_name},
+								update_modified=False,
+							)
+			if frappe.get_meta("Supplier").has_field("custom_onboarding_uploads"):
+				supplier_doc.custom_onboarding_uploads = json.dumps(existing_uploads)
 
-	# Standard Address (ZATCA National Address)
-	if any(v for v in (address_line1, address_line2, city, county, pincode, phone)):
-		existing_addr = _get_primary_address(supplier_name)
-		if existing_addr.get("name"):
-			addr_doc = frappe.get_doc("Address", existing_addr["name"])
-		else:
-			addr_doc = frappe.new_doc("Address")
-			addr_doc.address_title = supplier_doc.supplier_name
-			addr_doc.address_type = "Billing"
-			addr_doc.is_primary_address = 1
-			addr_doc.append("links", {"link_doctype": "Supplier", "link_name": supplier_name})
+		if tax_id is not None:
+			supplier_doc.tax_id = tax_id.strip()
+		if cr_fieldname and cr_no is not None:
+			supplier_doc.set(cr_fieldname, cr_no.strip())
+		if country:
+			supplier_doc.country = country
+		if website is not None:
+			supplier_doc.website = website.strip()
 
-		addr_doc.address_line1 = (address_line1 or addr_doc.address_line1 or "").strip()
-		addr_doc.address_line2 = (address_line2 or addr_doc.address_line2 or "").strip()
-		addr_doc.city = (city or addr_doc.city or "").strip()
-		if hasattr(addr_doc, "county"):
-			addr_doc.county = (county or addr_doc.county or "").strip()
-		addr_doc.state = (state or addr_doc.state or "").strip()
-		addr_doc.pincode = (pincode or addr_doc.pincode or "").strip()
-		addr_doc.country = country or supplier_doc.country or addr_doc.country or "Saudi Arabia"
-		addr_doc.phone = (phone or addr_doc.phone or "").strip()
-		addr_doc.save(ignore_permissions=True)
-		supplier_doc.supplier_primary_address = addr_doc.name
+		# Standard Address (ZATCA National Address)
+		if any(v for v in (address_line1, address_line2, city, county, pincode, phone)):
+			existing_addr = _get_primary_address(supplier_name)
+			if existing_addr.get("name"):
+				addr_doc = frappe.get_doc("Address", existing_addr["name"])
+			else:
+				addr_doc = frappe.new_doc("Address")
+				addr_doc.address_title = supplier_doc.supplier_name
+				addr_doc.address_type = "Billing"
+				addr_doc.is_primary_address = 1
+				addr_doc.append("links", {"link_doctype": "Supplier", "link_name": supplier_name})
 
-	# Standard Bank Account
-	if bank_name or bank_account_no or iban:
-		bank_name_clean = (bank_name or "").strip()
-		if bank_name_clean and not frappe.db.exists("Bank", bank_name_clean):
-			frappe.get_doc({"doctype": "Bank", "bank_name": bank_name_clean}).insert(ignore_permissions=True)
+			addr_doc.address_line1 = (address_line1 or addr_doc.address_line1 or "").strip()
+			addr_doc.address_line2 = (address_line2 or addr_doc.address_line2 or "").strip()
+			addr_doc.city = (city or addr_doc.city or "").strip()
+			if hasattr(addr_doc, "county"):
+				addr_doc.county = (county or addr_doc.county or "").strip()
+			addr_doc.state = (state or addr_doc.state or "").strip()
+			addr_doc.pincode = (pincode or addr_doc.pincode or "").strip()
+			addr_doc.country = country or supplier_doc.country or addr_doc.country or "Saudi Arabia"
+			addr_doc.phone = (phone or addr_doc.phone or "").strip()
+			addr_doc.save(ignore_permissions=True)
+			supplier_doc.supplier_primary_address = addr_doc.name
 
-		existing_ba = _get_default_bank_account(supplier_name)
-		if existing_ba.get("name"):
-			ba_doc = frappe.get_doc("Bank Account", existing_ba["name"])
-		else:
-			ba_doc = frappe.new_doc("Bank Account")
-			ba_doc.account_name = f"{supplier_doc.supplier_name} - Primary"
-			ba_doc.party_type = "Supplier"
-			ba_doc.party = supplier_name
-			ba_doc.is_default = 1
+		# Standard Bank Account
+		if bank_name or bank_account_no or iban:
+			bank_name_clean = (bank_name or "").strip()
+			if bank_name_clean and not frappe.db.exists("Bank", bank_name_clean):
+				frappe.get_doc({"doctype": "Bank", "bank_name": bank_name_clean}).insert(
+					ignore_permissions=True
+				)
 
-		if bank_name_clean:
-			ba_doc.bank = bank_name_clean
-		if bank_account_no is not None:
-			ba_doc.bank_account_no = bank_account_no.strip()
-		if iban is not None:
-			ba_doc.iban = iban.strip()
-		ba_doc.save(ignore_permissions=True)
-		supplier_doc.default_bank_account = ba_doc.name
+			existing_ba = _get_default_bank_account(supplier_name)
+			if existing_ba.get("name"):
+				ba_doc = frappe.get_doc("Bank Account", existing_ba["name"])
+			else:
+				ba_doc = frappe.new_doc("Bank Account")
+				ba_doc.account_name = f"{supplier_doc.supplier_name} - Primary"
+				ba_doc.party_type = "Supplier"
+				ba_doc.party = supplier_name
+				ba_doc.is_default = 1
 
-	address = _get_primary_address(supplier_name)
-	bank_account = _get_default_bank_account(supplier_name)
-	onboarding = _compute_onboarding_progress(supplier_doc, cr_fieldname, address, bank_account)
-	supplier_doc.custom_onboarding_status = onboarding["status"]
-	if onboarding["status"] == "Completed":
-		supplier_doc.disabled = 0
-	supplier_doc.flags.from_onboarding_portal = True
-	supplier_doc.save(ignore_permissions=True)
+			if bank_name_clean:
+				ba_doc.bank = bank_name_clean
+			if bank_account_no is not None:
+				ba_doc.bank_account_no = bank_account_no.strip()
+			if iban is not None:
+				ba_doc.iban = iban.strip()
+			ba_doc.save(ignore_permissions=True)
+			supplier_doc.default_bank_account = ba_doc.name
 
-	return {"onboarding": onboarding}
+		address = _get_primary_address(supplier_name)
+		bank_account = _get_default_bank_account(supplier_name)
+		onboarding = _compute_onboarding_progress(supplier_doc, cr_fieldname, address, bank_account)
+		prev_status = supplier_doc.get("workflow_state")
+		if onboarding["status"] != "Approved":
+			supplier_doc.disabled = 1
+		supplier_doc.flags.from_onboarding_portal = True
+		supplier_doc.save(ignore_permissions=True)
+		if frappe.get_meta("Supplier").has_field("workflow_state"):
+			frappe.db.set_value(
+				"Supplier",
+				supplier_name,
+				{
+					"workflow_state": onboarding["status"],
+					"disabled": 1 if onboarding["status"] != "Approved" else 0,
+				},
+				update_modified=False,
+			)
+		if onboarding["status"] == "Awaiting Confirmation" and prev_status != "Awaiting Confirmation":
+			_notify_procurement_onboarding_submission(supplier_doc)
+	finally:
+		frappe.set_user(prev_user)
+
+	return {"onboarding": onboarding, "bank_account": bank_account}
 
 
-ACTIVATION_OVERRIDE_ROLES = {"System Manager", "Purchase Master Manager"}
+ACTIVATION_OVERRIDE_ROLES = {"System Manager", "Purchase Manager", "Purchase Master Manager"}
 
 
 def validate_supplier_onboarding_status(doc, method=None):
-	"""Default Onboarding Template, keep incomplete Suppliers disabled unless activated by Purchase Master Manager."""
+	"""Default Onboarding Template, keep Suppliers disabled until Procurement approves via Workflow."""
 	if not frappe.db.exists("DocType", "Supplier Onboarding Template"):
 		return
 
@@ -685,38 +896,36 @@ def validate_supplier_onboarding_status(doc, method=None):
 		if default_tpl:
 			doc.custom_onboarding_template = default_tpl
 
-	cr_fieldname = _get_cr_fieldname()
-	address = _get_primary_address(doc.name) if not doc.is_new() else {}
-	bank_account = _get_default_bank_account(doc.name) if not doc.is_new() else {}
-	onboarding = _compute_onboarding_progress(doc, cr_fieldname, address, bank_account)
-	doc.custom_onboarding_status = onboarding["status"]
+	if method == "before_insert":
+		if (doc.get("workflow_state") or "Pending") != "Approved":
+			doc.disabled = 1
+		return
 
 	if getattr(doc.flags, "from_onboarding_portal", False):
 		return
 
 	user = frappe.session.user
 	can_override = (
-		not user
-		or user == "Administrator"
-		or bool(set(frappe.get_roles(user)) & ACTIVATION_OVERRIDE_ROLES)
+		not user or user == "Administrator" or bool(set(frappe.get_roles(user)) & ACTIVATION_OVERRIDE_ROLES)
 	)
 
-	if method == "before_insert" and onboarding["status"] != "Completed" and not can_override:
-		doc.disabled = 1
+	current_status = (doc.get("workflow_state") or "Pending").strip()
+	if current_status == "Approved":
+		if doc.has_value_changed("workflow_state") and not can_override:
+			frappe.throw(
+				_("Only Procurement (Purchase Manager / Purchase Master Manager) can approve a Supplier."),
+				frappe.PermissionError,
+			)
+		doc.disabled = 0
 		return
 
-	if (
-		not doc.is_new()
-		and doc.get("custom_onboarding_template")
-		and onboarding["status"] != "Completed"
-		and not cint(doc.disabled)
-		and doc.has_value_changed("disabled")
-		and not can_override
-	):
+	if not cint(doc.disabled) and not can_override:
 		frappe.throw(
-			_("Only Purchase Master Manager can activate a Supplier before onboarding is completed."),
+			_("Supplier remains disabled until approved by Procurement."),
 			frappe.PermissionError,
 		)
+	if current_status != "Approved":
+		doc.disabled = 1
 
 
 @frappe.whitelist()
@@ -729,7 +938,10 @@ def invite_supplier_to_portal(
 	"""Create a Website User with Supplier role only and link them to Supplier Portal Users & Contact."""
 	caller = frappe.session.user
 	if caller != "Administrator" and not (set(frappe.get_roles(caller)) & INVITE_ALLOWED_ROLES):
-		frappe.throw(_("Only Buyers, Purchase Managers, or System Managers can invite Suppliers."), frappe.PermissionError)
+		frappe.throw(
+			_("Only Buyers, Purchase Managers, or System Managers can invite Suppliers."),
+			frappe.PermissionError,
+		)
 
 	email = (email or "").strip().lower()
 	if not email or "@" not in email:
@@ -806,7 +1018,11 @@ def get_commercial_proposal_details(name: str) -> dict:
 		frappe.throw(_("Not permitted to view Proposal {0}.").format(name), frappe.PermissionError)
 
 	te = None
-	te_meta = frappe.get_meta("Technical Evaluation") if frappe.db.exists("DocType", "Technical Evaluation") else None
+	te_meta = (
+		frappe.get_meta("Technical Evaluation")
+		if frappe.db.exists("DocType", "Technical Evaluation")
+		else None
+	)
 	if te_meta and sq.get("custom_technical_evaluation"):
 		te_fields = ["name", "docstatus", "technical_proposal", "technical_notes"]
 		if te_meta.has_field("workflow_state"):
@@ -822,11 +1038,7 @@ def get_commercial_proposal_details(name: str) -> dict:
 	allow_supplier_edit = cint(sq.get("custom_allow_supplier_edit"))
 	raw_stage = (sq.get("workflow_state") or sq.status or "Draft").strip()
 	display_stage = _portal_proposal_stage(sq.get("workflow_state"), sq.status)
-	can_edit = (
-		bool(allow_supplier_edit)
-		and sq.docstatus == 0
-		and raw_stage not in ("Approved", "Rejected")
-	)
+	can_edit = bool(allow_supplier_edit) and sq.docstatus == 0 and raw_stage not in ("Approved", "Rejected")
 	can_edit_technical = can_edit and (
 		not te or (te.docstatus == 0 and (te.get("workflow_state") or "") not in ("Approved", "Rejected"))
 	)
@@ -891,7 +1103,9 @@ def update_commercial_proposal(
 	if isinstance(items, str):
 		items = json.loads(items)
 
-	rate_map = {row.get("item_name_row"): flt(row.get("rate")) for row in (items or []) if row.get("item_name_row")}
+	rate_map = {
+		row.get("item_name_row"): flt(row.get("rate")) for row in (items or []) if row.get("item_name_row")
+	}
 	for row in sq.items:
 		if row.name in rate_map:
 			if rate_map[row.name] < 0:

@@ -27,6 +27,7 @@ doctype_js = {
 	"Supplier Quotation": "public/js/supplier_quotation.js",
 	"Technical Evaluation": "public/js/technical_evaluation.js",
 	"Supplier": "public/js/supplier.js",
+	"Purchase Order": "public/js/purchase_order.js",
 	"Employee Advance": "public/js/employee_advance.js",
 }
 
@@ -54,6 +55,7 @@ permission_query_conditions = {
 	"Request for Quotation": "jabeen.overrides.permissions.get_rfq_permission_query_conditions",
 	"Supplier Quotation": "jabeen.overrides.permissions.get_supplier_quotation_permission_query_conditions",
 	"Technical Evaluation": "jabeen.overrides.permissions.get_technical_evaluation_permission_query_conditions",
+	"Purchase Order": "jabeen.overrides.permissions.get_purchase_order_permission_query_conditions",
 }
 
 has_permission = {
@@ -63,6 +65,7 @@ has_permission = {
 	"Request for Quotation": "jabeen.overrides.permissions.has_rfq_permission",
 	"Supplier Quotation": "jabeen.overrides.permissions.has_supplier_quotation_permission",
 	"Technical Evaluation": "jabeen.overrides.permissions.has_technical_evaluation_permission",
+	"Purchase Order": "jabeen.overrides.permissions.has_purchase_order_permission",
 }
 
 # Document Events
@@ -74,16 +77,23 @@ doc_events = {
 		"validate": "jabeen.services.procurement_manager.set_material_request_defaults",
 	},
 	"Request for Quotation": {
-		"validate": "jabeen.services.procurement_manager.validate_buyer_on_procurement_doc",
+		"validate": [
+			"jabeen.services.procurement_manager.validate_buyer_on_procurement_doc",
+			"jabeen.services.procurement_manager.validate_rfq_requirements",
+		],
 	},
 	"Supplier Quotation": {
 		"validate": [
 			"jabeen.services.procurement_manager.validate_buyer_on_procurement_doc",
+			"jabeen.services.procurement_manager.validate_rfq_not_expired_for_quotation",
 			"jabeen.services.procurement_manager.validate_supplier_quotation_evaluation",
 		],
 		"before_submit": "jabeen.services.procurement_manager.validate_supplier_quotation_evaluation",
 		"on_cancel": "jabeen.services.procurement_manager.handle_supplier_quotation_cancel",
 		"on_trash": "jabeen.services.procurement_manager.handle_supplier_quotation_trash",
+	},
+	"Technical Evaluation": {
+		"validate": "jabeen.services.procurement_manager.populate_purchase_request_reference",
 	},
 	"Supplier": {
 		"before_insert": "jabeen.api.supplier_portal.validate_supplier_onboarding_status",
@@ -98,6 +108,7 @@ doc_events = {
 		"validate": [
 			"jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
 			"jabeen.services.procurement_manager.validate_buyer_on_procurement_doc",
+			"jabeen.services.procurement_manager.set_purchase_order_defaults_and_validate",
 		],
 	},
 	"Purchase Receipt": {
@@ -160,6 +171,7 @@ doc_events = {
 scheduler_events = {
 	"daily": [
 		"jabeen.services.internal_service_manager.update_overdue_service_requests",
+		"jabeen.services.procurement_manager.process_rfq_deadlines",
 	],
 }
 
