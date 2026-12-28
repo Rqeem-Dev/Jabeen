@@ -45,9 +45,9 @@ def after_install():
 	ensure_purchase_order_field_order()
 	ensure_employee_advance_field_order()
 	seed_sport_club_masters()
-	from jabeen.setup.procurement_setup import sync_procurement_workflows_and_prints
+	from jabeen.setup.procurement_setup import sync_procurement_setup
 
-	sync_procurement_workflows_and_prints()
+	sync_procurement_setup()
 
 
 def after_migrate():
@@ -71,9 +71,9 @@ def after_migrate():
 	ensure_purchase_order_field_order()
 	ensure_employee_advance_field_order()
 	seed_sport_club_masters()
-	from jabeen.setup.procurement_setup import sync_procurement_workflows_and_prints
+	from jabeen.setup.procurement_setup import sync_procurement_setup
 
-	sync_procurement_workflows_and_prints()
+	sync_procurement_setup()
 
 
 def migrate_legacy_service_types_and_settings():

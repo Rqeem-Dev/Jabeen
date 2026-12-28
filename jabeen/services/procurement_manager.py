@@ -247,7 +247,13 @@ def _parse_user_list(raw_users) -> list[str]:
 	if not raw_users:
 		return []
 	if isinstance(raw_users, str):
-		parsed = frappe.parse_json(raw_users)
+		stripped = raw_users.strip()
+		parsed = None
+		if stripped.startswith("["):
+			try:
+				parsed = frappe.parse_json(stripped)
+			except Exception:
+				parsed = None
 		raw_users = (
 			parsed if isinstance(parsed, list) else [u.strip() for u in raw_users.split(",") if u.strip()]
 		)
@@ -929,6 +935,20 @@ def make_blanket_order(source_name: str, target_doc=None):
 def set_purchase_order_defaults_and_validate(doc, method=None):
 	"""Default Order Type from Blanket Order or Purchase Request, propagate links, and enforce PO workflow."""
 	populate_purchase_request_reference(doc)
+
+	linked_sqs = {
+		row.get("supplier_quotation") for row in (doc.get("items") or []) if row.get("supplier_quotation")
+	}
+	if doc.get("custom_supplier_quotation"):
+		linked_sqs.add(doc.get("custom_supplier_quotation"))
+	for sq_name in linked_sqs:
+		sq_state = frappe.db.get_value("Supplier Quotation", sq_name, "workflow_state")
+		if sq_state != "Awarded":
+			frappe.throw(
+				_(
+					"Purchase Order can only be created against a CEO-Awarded Supplier Quotation ({0} is currently '{1}')."
+				).format(sq_name, sq_state or "Draft")
+			)
 
 	has_blanket = any(row.get("blanket_order") for row in (doc.get("items") or []))
 	if has_blanket and (

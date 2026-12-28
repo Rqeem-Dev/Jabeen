@@ -1034,14 +1034,9 @@ def get_commercial_proposal_details(name: str) -> dict:
 			as_dict=True,
 		)
 
-	supplier_updated = cint(sq.get("custom_supplier_updated"))
-	allow_supplier_edit = cint(sq.get("custom_allow_supplier_edit"))
-	raw_stage = (sq.get("workflow_state") or sq.status or "Draft").strip()
 	display_stage = _portal_proposal_stage(sq.get("workflow_state"), sq.status)
-	can_edit = bool(allow_supplier_edit) and sq.docstatus == 0 and raw_stage not in ("Approved", "Rejected")
-	can_edit_technical = can_edit and (
-		not te or (te.docstatus == 0 and (te.get("workflow_state") or "") not in ("Approved", "Rejected"))
-	)
+	can_edit = False
+	can_edit_technical = False
 
 	return {
 		"name": sq.name,
@@ -1052,7 +1047,7 @@ def get_commercial_proposal_details(name: str) -> dict:
 		"grand_total": flt(sq.grand_total),
 		"docstatus": sq.docstatus,
 		"display_stage": display_stage,
-		"supplier_updated": bool(supplier_updated),
+		"supplier_updated": False,
 		"can_edit": can_edit,
 		"can_edit_technical": can_edit_technical,
 		"terms": sq.terms or "",
@@ -1090,15 +1085,7 @@ def update_commercial_proposal(
 	sq = frappe.get_doc("Supplier Quotation", name)
 	if sq.supplier != supplier_name:
 		frappe.throw(_("Not permitted to update Proposal {0}.").format(name), frappe.PermissionError)
-	raw_stage = (sq.get("workflow_state") or sq.status or "Draft").strip()
-	if sq.docstatus != 0 or raw_stage in ("Approved", "Rejected"):
-		frappe.throw(_("Approved or Rejected Proposals cannot be edited."))
-	if not cint(sq.get("custom_allow_supplier_edit")):
-		frappe.throw(
-			_(
-				"This Proposal is locked for internal evaluation. Ask Procurement to enable 'Allow Supplier to Edit' if changes are needed."
-			)
-		)
+	frappe.throw(_("Submitted Proposals cannot be edited from the Supplier Portal."))
 
 	if isinstance(items, str):
 		items = json.loads(items)
@@ -1118,8 +1105,6 @@ def update_commercial_proposal(
 		sq.quotation_number = quotation_number.strip()
 	if terms is not None:
 		sq.terms = terms
-	sq.custom_supplier_updated = 1
-	sq.custom_allow_supplier_edit = 0
 
 	current_user = frappe.session.user
 	try:
