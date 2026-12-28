@@ -433,7 +433,7 @@ class ProcurementHub {
 		$container.find(".ph-act-rfq").on("click", (e) => {
 			e.stopPropagation();
 			frappe.model.open_mapped_doc({
-				method: "erpnext.buying.doctype.material_request.material_request.make_request_for_quotation",
+				method: "erpnext.stock.doctype.material_request.material_request.make_request_for_quotation",
 				source_name: $(e.currentTarget).data("pr"),
 			});
 		});
@@ -441,7 +441,7 @@ class ProcurementHub {
 		$container.find(".ph-act-sq").on("click", (e) => {
 			e.stopPropagation();
 			frappe.model.open_mapped_doc({
-				method: "erpnext.buying.doctype.material_request.material_request.make_supplier_quotation",
+				method: "erpnext.stock.doctype.material_request.material_request.make_supplier_quotation",
 				source_name: $(e.currentTarget).data("pr"),
 			});
 		});
@@ -459,7 +459,7 @@ class ProcurementHub {
 		$container.find(".ph-act-po").on("click", (e) => {
 			e.stopPropagation();
 			frappe.model.open_mapped_doc({
-				method: "erpnext.buying.doctype.material_request.material_request.make_purchase_order",
+				method: "erpnext.stock.doctype.material_request.material_request.make_purchase_order",
 				source_name: $(e.currentTarget).data("pr"),
 			});
 		});
@@ -961,7 +961,7 @@ class ProcurementHub {
 
 		this.$root.find(".ph-create-rfq-btn").on("click", () => {
 			frappe.model.open_mapped_doc({
-				method: "erpnext.buying.doctype.material_request.material_request.make_request_for_quotation",
+				method: "erpnext.stock.doctype.material_request.material_request.make_request_for_quotation",
 				source_name: pr.name,
 			});
 		});
