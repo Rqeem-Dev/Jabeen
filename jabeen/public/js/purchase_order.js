@@ -2,13 +2,21 @@
 // For license information, please see license.txt
 
 const PO_PRINT_FORMAT_MAP = {
-	"PO Service": "PO Service",
-	"PO Material": "PO Material",
+	Service: "PO Service",
+	Material: "PO Material",
 	Contract: "Contract",
+	"Blanket Order": "PO Material",
 };
 
 frappe.ui.form.on("Purchase Order", {
 	refresh(frm) {
+		if (
+			frm.is_new() &&
+			(frm.doc.items || []).some((row) => row.blanket_order) &&
+			frm.doc.custom_po_type !== "Blanket Order"
+		) {
+			frm.set_value("custom_po_type", "Blanket Order");
+		}
 		apply_po_print_format(frm);
 	},
 
@@ -18,7 +26,7 @@ frappe.ui.form.on("Purchase Order", {
 
 	before_workflow_action(frm) {
 		const action = frm.selected_workflow_action;
-		if (action === "Send to End User" && !frm.doc.custom_end_user) {
+		if (action === "Send for End User Confirmation") {
 			return new Promise((resolve, reject) => {
 				let resolved = false;
 				const d = new frappe.ui.Dialog({
@@ -30,6 +38,7 @@ frappe.ui.form.on("Purchase Order", {
 							options: "User",
 							label: __("End User"),
 							reqd: 1,
+							default: frm.doc.custom_end_user || "",
 							get_query: () => ({
 								filters: { enabled: 1, user_type: "System User" },
 							}),

@@ -6,6 +6,11 @@
  "engine": "InnoDB",
  "field_order": [
   "details_tab",
+  "section_break_header",
+  "supplier",
+  "supplier_name",
+  "column_break_header",
+  "evaluation_date",
   "section_break_proposal",
   "technical_proposal",
   "technical_notes",
@@ -33,6 +38,39 @@
    "fieldname": "details_tab",
    "fieldtype": "Tab Break",
    "label": "Details"
+  },
+  {
+   "fieldname": "section_break_header",
+   "fieldtype": "Section Break"
+  },
+  {
+   "fetch_from": "supplier_quotation.supplier",
+   "fieldname": "supplier",
+   "fieldtype": "Link",
+   "label": "Supplier",
+   "options": "Supplier",
+   "read_only": 1
+  },
+  {
+   "fetch_from": "supplier_quotation.supplier_name",
+   "fieldname": "supplier_name",
+   "fieldtype": "Data",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "label": "Supplier Name",
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_header",
+   "fieldtype": "Column Break"
+  },
+  {
+   "default": "Today",
+   "fieldname": "evaluation_date",
+   "fieldtype": "Date",
+   "in_list_view": 1,
+   "label": "Date",
+   "read_only": 1
   },
   {
    "fieldname": "section_break_proposal",
@@ -114,6 +152,7 @@
   {
    "fieldname": "request_for_quotation",
    "fieldtype": "Link",
+   "in_list_view": 1,
    "in_standard_filter": 1,
    "label": "Request for Quotation",
    "options": "Request for Quotation",
@@ -136,7 +175,6 @@
    "fetch_from": "supplier_quotation.company",
    "fieldname": "company",
    "fieldtype": "Link",
-   "in_standard_filter": 1,
    "label": "Company",
    "options": "Company",
    "read_only": 1

@@ -187,6 +187,7 @@ override_doctype_dashboards = {
 	"Overtime Request": "jabeen.overrides.hr_dashboards.extend_overtime_request_dashboard",
 	"Business Trip": "jabeen.overrides.hr_dashboards.extend_business_trip_dashboard",
 	"Supplier Quotation": "jabeen.overrides.dashboards.extend_supplier_quotation_dashboard",
+	"Technical Evaluation": "jabeen.overrides.dashboards.extend_technical_evaluation_dashboard",
 }
 
 website_route_rules = [

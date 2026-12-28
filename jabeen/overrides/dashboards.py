@@ -65,7 +65,30 @@ def extend_task_dashboard(data):
 
 
 def extend_purchase_order_dashboard(data):
-	return _add_service_request_links_to_purchasing_doc(data)
+	data = _add_service_request_links_to_purchasing_doc(data)
+	internal_links = dict(data.get("internal_links") or {})
+	internal_links["Material Request"] = "custom_purchase_request"
+	internal_links["Supplier Quotation"] = "custom_supplier_quotation"
+	internal_links["Request for Quotation"] = "custom_request_for_quotation"
+	data["internal_links"] = internal_links
+
+	transactions = list(data.get("transactions") or [])
+	ref_group = next((g for g in transactions if g.get("label") == _("Reference")), None)
+	if ref_group:
+		items = list(ref_group.get("items") or [])
+		for dt in ("Material Request", "Supplier Quotation", "Request for Quotation"):
+			if dt not in items:
+				items.append(dt)
+		ref_group["items"] = items
+	else:
+		transactions.append(
+			{
+				"label": _("Procurement References"),
+				"items": ["Material Request", "Supplier Quotation", "Request for Quotation"],
+			}
+		)
+	data["transactions"] = transactions
+	return data
 
 
 def extend_purchase_receipt_dashboard(data):
@@ -100,6 +123,23 @@ def extend_supplier_quotation_dashboard(data):
 		{
 			"label": _("Technical Evaluation"),
 			"items": ["Technical Evaluation"],
+		}
+	)
+	data["transactions"] = transactions
+	return data
+
+
+def extend_technical_evaluation_dashboard(data):
+	internal_links = dict(data.get("internal_links") or {})
+	internal_links["Request for Quotation"] = "request_for_quotation"
+	internal_links["Material Request"] = "purchase_request"
+	data["internal_links"] = internal_links
+
+	transactions = list(data.get("transactions") or [])
+	transactions.append(
+		{
+			"label": _("Procurement"),
+			"items": ["Request for Quotation", "Material Request"],
 		}
 	)
 	data["transactions"] = transactions

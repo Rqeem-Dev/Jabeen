@@ -68,7 +68,10 @@ frappe.ui.form.on("Supplier Quotation", {
 			}
 		}
 
-		if (action === "Approve" && !frm.doc.custom_supplier_priority) {
+		if (
+			(action === "Approve" || action === "Send for Approval") &&
+			!frm.doc.custom_supplier_priority
+		) {
 			return open_priority_approval_dialog(frm);
 		}
 	},
@@ -301,27 +304,24 @@ function open_priority_approval_dialog(frm) {
 			fields: [
 				{
 					fieldname: "priority",
-					fieldtype: "Select",
+					fieldtype: "Int",
 					label: __("Priority"),
-					options: [
-						"1 - Priority 1 (Highest)",
-						"2 - Priority 2 (High)",
-						"3 - Priority 3 (Medium)",
-						"4 - Priority 4 (Low)",
-					].join("\n"),
 					reqd: 1,
-					default: frm.doc.custom_supplier_priority || "1 - Priority 1 (Highest)",
+					default: frm.doc.custom_supplier_priority
+						? cint(frm.doc.custom_supplier_priority)
+						: 1,
 				},
 			],
-			primary_action_label: __("Approve"),
+			primary_action_label: __("Submit"),
 			primary_action(values) {
-				if (!values.priority) {
-					frappe.msgprint(__("Please select a Priority."));
+				const priority_val = cint(values.priority);
+				if (!priority_val || priority_val <= 0) {
+					frappe.msgprint(__("Please enter a valid Priority number (1 or greater)."));
 					return;
 				}
 				resolved = true;
 				d.hide();
-				frm.set_value("custom_supplier_priority", values.priority)
+				frm.set_value("custom_supplier_priority", String(priority_val))
 					.then(() => frm.save())
 					.then(() => resolve())
 					.catch(() => reject());

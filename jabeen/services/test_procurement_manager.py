@@ -163,7 +163,7 @@ class TestProcurementEvaluation(UnitTestCase):
 		self.assertRaises(frappe.ValidationError, sq.submit)
 
 		sq.reload()
-		sq.custom_supplier_priority = "1 - Priority 1 (Highest)"
+		sq.custom_supplier_priority = "1"
 		sq.workflow_state = "Awaiting CEO Approval"
 		sq.save(ignore_permissions=True)
 

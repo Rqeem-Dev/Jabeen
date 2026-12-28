@@ -42,6 +42,7 @@ def after_install():
 	ensure_supplier_quotation_field_order()
 	ensure_supplier_field_order()
 	ensure_rfq_field_order()
+	ensure_purchase_order_field_order()
 	ensure_employee_advance_field_order()
 	seed_sport_club_masters()
 	from jabeen.setup.procurement_setup import sync_procurement_workflows_and_prints
@@ -67,6 +68,7 @@ def after_migrate():
 	ensure_supplier_quotation_field_order()
 	ensure_supplier_field_order()
 	ensure_rfq_field_order()
+	ensure_purchase_order_field_order()
 	ensure_employee_advance_field_order()
 	seed_sport_club_masters()
 	from jabeen.setup.procurement_setup import sync_procurement_workflows_and_prints
@@ -145,6 +147,7 @@ def cleanup_obsolete_metadata():
 	expected_ps.add(("Supplier Quotation", None, "field_order"))
 	expected_ps.add(("Supplier", None, "field_order"))
 	expected_ps.add(("Request for Quotation", None, "field_order"))
+	expected_ps.add(("Purchase Order", None, "field_order"))
 	expected_ps.add(("Employee Advance", None, "field_order"))
 	for ps in frappe.get_all(
 		"Property Setter",
@@ -537,6 +540,59 @@ def seed_employee_types_and_levels():
 						"level_name_ar": name_ar,
 					}
 				).insert(ignore_permissions=True)
+
+
+def ensure_purchase_order_field_order():
+	"""Keep End User and Purchase Request inside More Info tab on Purchase Order."""
+	import json
+
+	if not frappe.db.exists("DocType", "Purchase Order"):
+		return
+
+	meta = frappe.get_meta("Purchase Order")
+	move_fields = [
+		f
+		for f in (
+			"custom_end_user",
+			"custom_purchase_request",
+			"custom_supplier_quotation",
+			"custom_request_for_quotation",
+		)
+		if meta.has_field(f)
+	]
+	if not move_fields:
+		return
+
+	base_order = [f.fieldname for f in meta.fields if f.fieldname not in move_fields]
+	if "amended_from" in base_order:
+		pos = base_order.index("amended_from") + 1
+		new_order = base_order[:pos] + move_fields + base_order[pos:]
+	elif "more_info_tab" in base_order:
+		pos = base_order.index("more_info_tab") + 1
+		new_order = base_order[:pos] + move_fields + base_order[pos:]
+	else:
+		new_order = base_order + move_fields
+
+	ps_name = frappe.db.get_value(
+		"Property Setter", {"doc_type": "Purchase Order", "property": "field_order"}
+	)
+	serialized = json.dumps(new_order)
+	if ps_name:
+		if frappe.db.get_value("Property Setter", ps_name, "value") != serialized:
+			frappe.db.set_value("Property Setter", ps_name, "value", serialized)
+	else:
+		frappe.get_doc(
+			{
+				"doctype": "Property Setter",
+				"doctype_or_field": "DocType",
+				"doc_type": "Purchase Order",
+				"property": "field_order",
+				"property_type": "Data",
+				"value": serialized,
+				"module": APP_MODULE,
+			}
+		).insert(ignore_permissions=True)
+	frappe.clear_cache(doctype="Purchase Order")
 
 
 def ensure_rfq_field_order():

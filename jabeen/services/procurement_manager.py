@@ -285,12 +285,16 @@ def assign_technical_evaluators(
 	te.assigned_on = frappe.utils.now_datetime()
 	if (te.get("workflow_state") or "") in ("", "Draft"):
 		te.workflow_state = "Awaiting Evaluation"
+	te.flags.from_assign_technical_evaluators = True
 	te.save(ignore_permissions=True)
 
-	sq_updates = {"custom_technical_evaluation": te.name}
-	if frappe.get_meta("Supplier Quotation").has_field("workflow_state"):
-		sq_updates["workflow_state"] = "Awaiting Technical Evaluation"
-	frappe.db.set_value("Supplier Quotation", sq.name, sq_updates)
+	frappe.db.set_value(
+		"Supplier Quotation",
+		sq.name,
+		"custom_technical_evaluation",
+		te.name,
+		update_modified=False,
+	)
 
 	sq.reload()
 	return {"technical_evaluation": te.name, "modified": str(sq.modified)}
@@ -434,6 +438,8 @@ def link_technical_evaluation_to_supplier_quotation(doc, method=None):
 			doc.name,
 			update_modified=False,
 		)
+	if getattr(doc.flags, "from_assign_technical_evaluators", False):
+		return
 	has_evaluators = bool(doc.get("evaluator_group") or doc.get("assigned_evaluators"))
 	if has_evaluators:
 		target_sq_state = "Awaiting Technical Evaluation"
@@ -679,8 +685,22 @@ def handle_supplier_quotation_trash(doc, method=None):
 
 
 def populate_purchase_request_reference(doc, method=None):
-	"""Auto-populate Purchase Request link on RFQ, Supplier Quotation, Technical Evaluation, and PO."""
+	"""Auto-populate Purchase Request, Supplier, and Date on TE, RFQ, SQ, and PO."""
 	if doc.doctype == "Technical Evaluation":
+		if not doc.get("evaluation_date") and doc.meta.has_field("evaluation_date"):
+			doc.evaluation_date = frappe.utils.nowdate()
+		if doc.get("supplier_quotation") and frappe.db.exists("Supplier Quotation", doc.supplier_quotation):
+			sq_info = frappe.db.get_value(
+				"Supplier Quotation",
+				doc.supplier_quotation,
+				["supplier", "supplier_name"],
+				as_dict=True,
+			)
+			if sq_info:
+				if not doc.get("supplier") and doc.meta.has_field("supplier"):
+					doc.supplier = sq_info.supplier
+				if not doc.get("supplier_name") and doc.meta.has_field("supplier_name"):
+					doc.supplier_name = sq_info.supplier_name
 		if not doc.get("purchase_request"):
 			pr = None
 			if doc.get("supplier_quotation") and frappe.db.exists(
@@ -710,15 +730,38 @@ def populate_purchase_request_reference(doc, method=None):
 			(row.get("material_request") for row in (doc.get("items") or []) if row.get("material_request")),
 			None,
 		)
-		if not pr and doc.doctype == "Purchase Order":
-			bo = next(
-				(row.get("blanket_order") for row in (doc.get("items") or []) if row.get("blanket_order")),
-				None,
-			)
-			if bo:
-				pr = frappe.db.get_value("Blanket Order", bo, "custom_purchase_request")
+		bo = next(
+			(row.get("blanket_order") for row in (doc.get("items") or []) if row.get("blanket_order")),
+			None,
+		)
+		if not pr and doc.doctype == "Purchase Order" and bo:
+			pr = frappe.db.get_value("Blanket Order", bo, "custom_purchase_request")
 		if pr:
 			doc.custom_purchase_request = pr
+
+		if doc.doctype == "Purchase Order":
+			sq = next(
+				(
+					row.get("supplier_quotation")
+					for row in (doc.get("items") or [])
+					if row.get("supplier_quotation")
+				),
+				None,
+			)
+			if not sq and bo:
+				sq = frappe.db.get_value("Blanket Order", bo, "custom_supplier_quotation")
+			if sq and frappe.get_meta("Purchase Order").has_field("custom_supplier_quotation"):
+				doc.custom_supplier_quotation = sq
+
+			rfq = None
+			if sq:
+				rfq = frappe.db.get_value(
+					"Supplier Quotation Item",
+					{"parent": sq, "request_for_quotation": ["is", "set"]},
+					"request_for_quotation",
+				)
+			if rfq and frappe.get_meta("Purchase Order").has_field("custom_request_for_quotation"):
+				doc.custom_request_for_quotation = rfq
 
 
 def validate_rfq_requirements(doc, method=None):
@@ -884,33 +927,36 @@ def make_blanket_order(source_name: str, target_doc=None):
 
 
 def set_purchase_order_defaults_and_validate(doc, method=None):
-	"""Default PO Type from Purchase Request, propagate PR, and enforce PO End User / Buyer workflow."""
+	"""Default Order Type from Blanket Order or Purchase Request, propagate links, and enforce PO workflow."""
 	populate_purchase_request_reference(doc)
 
-	if not doc.get("custom_po_type") and doc.get("custom_purchase_request"):
+	has_blanket = any(row.get("blanket_order") for row in (doc.get("items") or []))
+	if has_blanket and (
+		doc.is_new() or not doc.get("custom_po_type") or doc.get("custom_po_type") == "Material"
+	):
+		doc.custom_po_type = "Blanket Order"
+	elif (not doc.get("custom_po_type") or doc.is_new()) and doc.get("custom_purchase_request"):
 		req_type = frappe.db.get_value("Material Request", doc.custom_purchase_request, "jabeen_request_type")
-		if req_type == "Service":
-			doc.custom_po_type = "PO Service"
-		elif req_type == "Material":
-			doc.custom_po_type = "PO Material"
+		if req_type in ("Service", "Material"):
+			doc.custom_po_type = req_type
 
 	state = doc.get("workflow_state") or ""
 	user = frappe.session.user
 	is_admin = not user or user == "Administrator" or "System Manager" in frappe.get_roles(user)
 
-	if state == "Awaiting User Confirmation":
+	if state == "Awaiting End User":
 		end_user = doc.get("custom_end_user")
 		if not end_user:
-			frappe.throw(_("Please select an End User before sending Purchase Order for User Confirmation."))
+			frappe.throw(_("Please select an End User before sending Purchase Order for confirmation."))
 		if not doc.is_new():
 			frappe.share.add("Purchase Order", doc.name, end_user, read=1, write=1, notify=1)
 
-	if state == "Awaiting Buyer" and doc.has_value_changed("workflow_state"):
+	if state in ("Awaiting Buyer", "Draft") and doc.has_value_changed("workflow_state"):
 		prev_state = (doc.get_doc_before_save() or {}).get("workflow_state")
-		if prev_state == "Awaiting User Confirmation" and not is_admin:
+		if prev_state == "Awaiting End User" and not is_admin:
 			if user != doc.get("custom_end_user"):
 				frappe.throw(
-					_("Only the assigned End User ({0}) can confirm this Purchase Order.").format(
+					_("Only the assigned End User ({0}) can confirm or return this Purchase Order.").format(
 						doc.get("custom_end_user")
 					),
 					frappe.PermissionError,
