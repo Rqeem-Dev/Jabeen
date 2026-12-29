@@ -187,6 +187,7 @@ override_doctype_dashboards = {
 	"Purchase Invoice": "jabeen.overrides.dashboards.extend_purchase_invoice_dashboard",
 	"Overtime Request": "jabeen.overrides.hr_dashboards.extend_overtime_request_dashboard",
 	"Business Trip": "jabeen.overrides.hr_dashboards.extend_business_trip_dashboard",
+	"Expense Claim": "jabeen.overrides.hr_dashboards.extend_expense_claim_dashboard",
 	"Supplier Quotation": "jabeen.overrides.dashboards.extend_supplier_quotation_dashboard",
 	"Technical Evaluation": "jabeen.overrides.dashboards.extend_technical_evaluation_dashboard",
 }

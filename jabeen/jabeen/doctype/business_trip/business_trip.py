@@ -342,6 +342,7 @@ class BusinessTrip(Document):
 				"doctype": "Expense Claim",
 				"employee": self.employee,
 				"company": self.company,
+				"custom_business_trip": self.name,
 				"posting_date": getdate(today()),
 				"expense_approver": approver,
 				"approval_status": "Approved",

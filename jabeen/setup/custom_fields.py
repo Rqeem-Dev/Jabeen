@@ -644,6 +644,18 @@ APP_OWNED_CUSTOM_FIELDS: dict[str, list[dict]] = {
 			"module": APP_MODULE,
 		},
 	],
+	"Expense Claim": [
+		{
+			"fieldname": "custom_business_trip",
+			"fieldtype": "Link",
+			"options": "Business Trip",
+			"label": "Business Trip",
+			"insert_after": "employee",
+			"read_only": 1,
+			"no_copy": 1,
+			"module": APP_MODULE,
+		},
+	],
 }
 
 # Custom fields that can hold business data (used by uninstall retention checks)
@@ -689,4 +701,5 @@ DATA_BEARING_CUSTOM_FIELDS: list[tuple[str, str]] = [
 	("Purchase Order", "custom_request_for_quotation"),
 	("Supplier", "custom_onboarding_template"),
 	("Supplier", "custom_onboarding_uploads"),
+	("Expense Claim", "custom_business_trip"),
 ]
