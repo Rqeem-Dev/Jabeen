@@ -990,3 +990,36 @@ def set_purchase_order_defaults_and_validate(doc, method=None):
 				),
 				frappe.PermissionError,
 			)
+
+
+def retrigger_po_workflow_on_update_items(doc, method=None):
+	"""Re-trigger Purchase Order approval flow when items/rates are updated via Update Items."""
+	if doc.docstatus != 1:
+		return
+
+	cmd = (frappe.form_dict.get("cmd") or "") if hasattr(frappe, "form_dict") and frappe.form_dict else ""
+	is_update_items = (
+		cmd == "erpnext.controllers.accounts_controller.update_child_qty_rate"
+		or frappe.flags.get("in_po_update_items")
+	)
+	if not is_update_items:
+		return
+
+	wf_name = frappe.db.get_value("Workflow", {"document_type": "Purchase Order", "is_active": 1}, "name")
+	if not wf_name:
+		return
+
+	wf_state_field = frappe.db.get_value("Workflow", wf_name, "workflow_state_field") or "workflow_state"
+	reapproval_state = frappe.db.get_value(
+		"Workflow Document State",
+		{"parent": wf_name, "doc_status": "1", "state": "Re-Approval: Direct Manager"},
+		"state",
+	)
+	if reapproval_state and doc.get(wf_state_field) != reapproval_state:
+		doc.db_set(wf_state_field, reapproval_state, update_modified=False)
+		doc.add_comment(
+			"Workflow",
+			_("Purchase Order items updated via Update Items; re-approval required ({0}).").format(
+				reapproval_state
+			),
+		)

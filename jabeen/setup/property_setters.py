@@ -277,6 +277,15 @@ APP_OWNED_PROPERTY_SETTERS: list[dict] = [
 		"module": "Jabeen",
 	},
 	{
+		"doc_type": "Supplier",
+		"doctype_or_field": "DocField",
+		"field_name": "tax_withholding_category",
+		"property": "mandatory_depends_on",
+		"value": "eval:doc.country && doc.country !== 'Saudi Arabia' && !doc.disabled",
+		"property_type": "Data",
+		"module": "Jabeen",
+	},
+	{
 		"doc_type": "Request for Quotation",
 		"doctype_or_field": "DocField",
 		"field_name": "status",

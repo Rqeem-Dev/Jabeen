@@ -332,12 +332,18 @@ class BusinessTrip(Document):
 		if not expense_rows:
 			return
 
+		approver = (
+			frappe.session.user
+			if frappe.session.user and frappe.session.user != "Guest"
+			else (self.get("ceo_approver") or self.get("department_manager"))
+		)
 		claim = frappe.get_doc(
 			{
 				"doctype": "Expense Claim",
 				"employee": self.employee,
 				"company": self.company,
 				"posting_date": getdate(today()),
+				"expense_approver": approver,
 				"approval_status": "Approved",
 				"payable_account": payable_account,
 				"cost_center": cost_center,
@@ -345,6 +351,7 @@ class BusinessTrip(Document):
 			}
 		)
 		claim.flags.ignore_permissions = True
+		claim.flags.ignore_user_permissions = True
 		claim.insert(ignore_permissions=True)
 		claim.submit()
 		self.db_set("expense_claim", claim.name)

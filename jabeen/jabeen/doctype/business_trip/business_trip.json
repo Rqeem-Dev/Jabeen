@@ -106,7 +106,8 @@
    "fieldname": "from_city",
    "fieldtype": "Link",
    "label": "From City",
-   "options": "City"
+   "options": "City",
+   "reqd": 1
   },
   {
    "default": "Economy",
@@ -133,7 +134,8 @@
    "fieldname": "to_city",
    "fieldtype": "Link",
    "label": "To City",
-   "options": "City"
+   "options": "City",
+   "reqd": 1
   },
   {
    "default": "Flight",

@@ -1380,6 +1380,19 @@ frappe.ready(() => {
 					label: __("Website"),
 					default: sup.website || "",
 				},
+				{
+					fieldname: "tax_withholding_category",
+					fieldtype: "Select",
+					label: __("Tax Withholding Category *"),
+					options: [
+						{ label: "", value: "" },
+						...(d.tax_withholding_categories || []).map((c) => ({
+							label: c.category_name ? `${c.name} — ${c.category_name}` : c.name,
+							value: c.name,
+						})),
+					],
+					default: sup.tax_withholding_category || "",
+				},
 			],
 			2: [
 				{
@@ -1519,6 +1532,11 @@ frappe.ready(() => {
 				ctrl.refresh();
 				controls[df.fieldname] = ctrl;
 			});
+			if (activeStep === 1 && controls.tax_withholding_category) {
+				const cVal = (sup.country || addr.country || "").trim();
+				const wrap = controls.tax_withholding_category.$wrapper.parent();
+				wrap.style.display = cVal && cVal !== "Saudi Arabia" ? "" : "none";
+			}
 		}
 
 		const close = () => backdrop.remove();
@@ -1539,6 +1557,18 @@ frappe.ready(() => {
 			Object.entries(controls).forEach(([k, ctrl]) => {
 				values[k] = ctrl.get_value();
 			});
+			const supCountry = (sup.country || addr.country || "").trim();
+			if (
+				activeStep === 1 &&
+				supCountry &&
+				supCountry !== "Saudi Arabia" &&
+				!values.tax_withholding_category
+			) {
+				frappe.msgprint(
+					__("Please select a Tax Withholding Category (or Withholding Not Applicable).")
+				);
+				return;
+			}
 			if (docControls.length) {
 				values.documents = docControls.map((dc) => ({
 					document_name: dc.document_name,

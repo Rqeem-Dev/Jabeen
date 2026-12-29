@@ -478,6 +478,12 @@ def get_supplier_portal_data() -> dict:
 
 	onboarding_docs = _get_template_onboarding_documents(supplier_doc)
 
+	tax_withholding_categories = frappe.get_all(
+		"Tax Withholding Category",
+		fields=["name", "category_name"],
+		order_by="name asc",
+	)
+
 	return {
 		"supplier": {
 			"name": supplier_doc.name,
@@ -485,6 +491,7 @@ def get_supplier_portal_data() -> dict:
 			"supplier_group": supplier_doc.supplier_group,
 			"supplier_status": supplier_status,
 			"country": supplier_doc.country,
+			"tax_withholding_category": supplier_doc.tax_withholding_category,
 			"website": supplier_doc.website,
 			"tax_id": supplier_doc.tax_id,
 			"cr_no": supplier_doc.get(cr_fieldname) if cr_fieldname else "",
@@ -498,6 +505,7 @@ def get_supplier_portal_data() -> dict:
 		"banks": banks,
 		"countries": countries,
 		"saudi_cities": saudi_cities,
+		"tax_withholding_categories": tax_withholding_categories,
 		"open_rfqs": open_rfqs,
 		"commercial_proposals": commercial_proposals,
 		"purchase_orders": purchase_orders,
@@ -750,6 +758,7 @@ def update_supplier_onboarding(
 	tax_id: str | None = None,
 	cr_no: str | None = None,
 	country: str | None = None,
+	tax_withholding_category: str | None = None,
 	website: str | None = None,
 	address_line1: str | None = None,
 	address_line2: str | None = None,
@@ -766,6 +775,9 @@ def update_supplier_onboarding(
 	"""Update Supplier VAT/CR, standard National Address, Bank Account, and Onboarding Documents."""
 	supplier_name = _get_portal_supplier()
 	prev_user = frappe.session.user
+	prev_partial = frappe.flags.get("in_portal_partial_save")
+	if country is None and tax_withholding_category is None:
+		frappe.flags.in_portal_partial_save = True
 	try:
 		frappe.set_user("Administrator")
 		supplier_doc = frappe.get_doc("Supplier", supplier_name)
@@ -803,6 +815,8 @@ def update_supplier_onboarding(
 			supplier_doc.set(cr_fieldname, cr_no.strip())
 		if country:
 			supplier_doc.country = country
+		if tax_withholding_category is not None:
+			supplier_doc.tax_withholding_category = tax_withholding_category.strip() or None
 		if website is not None:
 			supplier_doc.website = website.strip()
 
@@ -878,6 +892,7 @@ def update_supplier_onboarding(
 		if onboarding["status"] == "Awaiting Confirmation" and prev_status != "Awaiting Confirmation":
 			_notify_procurement_onboarding_submission(supplier_doc)
 	finally:
+		frappe.flags.in_portal_partial_save = prev_partial
 		frappe.set_user(prev_user)
 
 	return {"onboarding": onboarding, "bank_account": bank_account}
@@ -900,6 +915,16 @@ def validate_supplier_onboarding_status(doc, method=None):
 		if (doc.get("workflow_state") or "Pending") != "Approved":
 			doc.disabled = 1
 		return
+
+	country = (doc.get("country") or "").strip()
+	is_enabling = not doc.get("disabled") or (doc.get("workflow_state") or "") == "Approved"
+	if is_enabling and country and country != "Saudi Arabia" and not doc.get("tax_withholding_category"):
+		frappe.throw(
+			_(
+				"Tax Withholding Category is mandatory before enabling a non-Saudi supplier "
+				"(select 'Withholding Not Applicable' if exempt)."
+			)
+		)
 
 	if getattr(doc.flags, "from_onboarding_portal", False):
 		return

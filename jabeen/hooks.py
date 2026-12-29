@@ -110,6 +110,7 @@ doc_events = {
 			"jabeen.services.procurement_manager.validate_buyer_on_procurement_doc",
 			"jabeen.services.procurement_manager.set_purchase_order_defaults_and_validate",
 		],
+		"on_update_after_submit": "jabeen.services.procurement_manager.retrigger_po_workflow_on_update_items",
 	},
 	"Purchase Receipt": {
 		"before_insert": "jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
