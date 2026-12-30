@@ -1072,13 +1072,65 @@ def make_contract_from_sq(source_name: str, target_doc=None):
 
 @frappe.whitelist()
 def make_purchase_invoice_from_contract(source_name: str, target_doc=None):
-	"""Create a Purchase Invoice linked to a Contract."""
+	"""Create a Purchase Invoice linked to a Contract, auto-filling items & rates from Supplier Quotation."""
 	contract = frappe.get_doc("Contract", source_name)
 	pi = frappe.new_doc("Purchase Invoice")
 	pi.supplier = contract.party_name
 	pi.custom_contract = contract.name
 	if contract.get("custom_payment_terms_template"):
 		pi.payment_terms_template = contract.custom_payment_terms_template
+	if contract.get("custom_supplier_quotation"):
+		pi.custom_supplier_quotation = contract.custom_supplier_quotation
+	if contract.get("custom_purchase_request"):
+		pi.custom_purchase_request = contract.custom_purchase_request
+
+	sq_name = contract.get("custom_supplier_quotation")
+	if sq_name and frappe.db.exists("Supplier Quotation", sq_name):
+		sq = frappe.get_doc("Supplier Quotation", sq_name)
+		if sq.company:
+			pi.company = sq.company
+		if sq.currency:
+			pi.currency = sq.currency
+		if sq.buying_price_list:
+			pi.buying_price_list = sq.buying_price_list
+		if not pi.get("custom_purchase_request") and sq.get("custom_purchase_request"):
+			pi.custom_purchase_request = sq.custom_purchase_request
+
+		for item in sq.items or []:
+			pi.append(
+				"items",
+				{
+					"item_code": item.item_code,
+					"item_name": item.item_name,
+					"description": item.description,
+					"qty": item.qty,
+					"uom": item.uom,
+					"stock_uom": item.stock_uom,
+					"conversion_factor": item.conversion_factor,
+					"rate": item.rate,
+					"cost_center": item.cost_center,
+					"warehouse": item.warehouse,
+					"material_request": item.material_request or pi.get("custom_purchase_request"),
+					"material_request_item": item.material_request_item,
+				},
+			)
+		if sq.get("taxes_and_charges"):
+			pi.taxes_and_charges = sq.taxes_and_charges
+		for tax in sq.get("taxes") or []:
+			pi.append(
+				"taxes",
+				{
+					"charge_type": tax.charge_type,
+					"account_head": tax.account_head,
+					"description": tax.description,
+					"rate": tax.rate,
+					"cost_center": tax.cost_center,
+					"included_in_print_rate": tax.included_in_print_rate,
+				},
+			)
+
+	pi.run_method("set_missing_values")
+	pi.run_method("calculate_taxes_and_totals")
 	return pi
 
 
@@ -1086,3 +1138,58 @@ def validate_payment_entry_attachment(doc, method=None):
 	"""Require at least one attached File before submitting a Payment Entry."""
 	if not frappe.db.exists("File", {"attached_to_doctype": "Payment Entry", "attached_to_name": doc.name}):
 		frappe.throw(_("Please attach at least one supporting document before submitting Payment Entry."))
+
+
+def get_contract_attachment_pages(contract_name: str) -> list[dict]:
+	"""Render attached PDFs and images on a Contract into page images for Print Format display."""
+	import base64
+	import os
+
+	if not contract_name:
+		return []
+
+	files = frappe.get_all(
+		"File",
+		filters={"attached_to_doctype": "Contract", "attached_to_name": contract_name},
+		fields=["name", "file_name", "file_url"],
+		order_by="creation asc",
+	)
+	pages: list[dict] = []
+	for f in files:
+		url = (f.file_url or "").strip()
+		lower = url.lower()
+		if lower.endswith((".png", ".jpg", ".jpeg", ".webp", ".gif")):
+			pages.append(
+				{
+					"file_name": f.file_name or url,
+					"page": 1,
+					"total_pages": 1,
+					"data_uri": url,
+				}
+			)
+			continue
+		if not lower.endswith(".pdf"):
+			continue
+		try:
+			file_doc = frappe.get_doc("File", f.name)
+			full_path = file_doc.get_full_path()
+			if not full_path or not os.path.exists(full_path):
+				continue
+			import pymupdf
+
+			with pymupdf.open(full_path) as pdf_doc:
+				total = len(pdf_doc)
+				for idx, page in enumerate(pdf_doc, start=1):
+					png_bytes = page.get_pixmap(dpi=120).tobytes("png")
+					b64 = base64.b64encode(png_bytes).decode("ascii")
+					pages.append(
+						{
+							"file_name": f.file_name or url,
+							"page": idx,
+							"total_pages": total,
+							"data_uri": f"data:image/png;base64,{b64}",
+						}
+					)
+		except Exception:
+			frappe.log_error(frappe.get_traceback(), "Contract PDF Print Render Error")
+	return pages

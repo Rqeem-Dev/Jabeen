@@ -211,3 +211,9 @@ override_whitelisted_methods = {
 }
 
 ignore_links_on_delete = ["Technical Evaluation"]
+
+jinja = {
+	"methods": [
+		"jabeen.services.procurement_manager.get_contract_attachment_pages",
+	],
+}

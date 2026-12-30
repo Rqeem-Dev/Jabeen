@@ -7,6 +7,7 @@ def extend_material_request_dashboard(data):
 	non_standard = dict(data.get("non_standard_fieldnames") or {})
 	non_standard["Technical Evaluation"] = "purchase_request"
 	non_standard["Blanket Order"] = "custom_purchase_request"
+	non_standard["Contract"] = "custom_purchase_request"
 	data["non_standard_fieldnames"] = non_standard
 
 	internal_links = dict(data.get("internal_links") or {})
@@ -18,7 +19,7 @@ def extend_material_request_dashboard(data):
 	transactions.append(
 		{
 			"label": _("Procurement"),
-			"items": ["Technical Evaluation", "Blanket Order"],
+			"items": ["Technical Evaluation", "Blanket Order", "Contract"],
 		}
 	)
 	transactions.append(
@@ -108,6 +109,7 @@ def extend_purchase_invoice_dashboard(data):
 
 def extend_contract_dashboard(data):
 	data = data or {}
+	data["fieldname"] = "contract"
 	non_standard = dict(data.get("non_standard_fieldnames") or {})
 	non_standard["Purchase Invoice"] = "custom_contract"
 	data["non_standard_fieldnames"] = non_standard
@@ -148,11 +150,21 @@ def _add_service_request_links_to_purchasing_doc(data, include_material_request:
 
 
 def extend_supplier_quotation_dashboard(data):
+	non_standard = dict(data.get("non_standard_fieldnames") or {})
+	non_standard["Contract"] = "custom_supplier_quotation"
+	data["non_standard_fieldnames"] = non_standard
+
 	transactions = list(data.get("transactions") or [])
 	transactions.append(
 		{
 			"label": _("Technical Evaluation"),
 			"items": ["Technical Evaluation"],
+		}
+	)
+	transactions.append(
+		{
+			"label": _("Contract"),
+			"items": ["Contract"],
 		}
 	)
 	data["transactions"] = transactions

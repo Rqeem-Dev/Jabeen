@@ -1484,12 +1484,16 @@ frappe.ready(() => {
 		const prevStep = stepIdx > 0 ? stepStates[stepIdx - 1].step : null;
 		const nextWizStep = stepIdx < stepStates.length - 1 ? stepStates[stepIdx + 1].step : null;
 
+		const supCountryInit = (sup.country || addr.country || "").trim();
+		const isVatMandatory =
+			supCountryInit === "Saudi Arabia" || sup.supplier_type === "Company";
+
 		const stepFieldsMap = {
 			1: [
 				{
 					fieldname: "tax_id",
 					fieldtype: "Data",
-					label: __("VAT No (Tax ID) *"),
+					label: isVatMandatory ? __("VAT No (Tax ID) *") : __("VAT No (Tax ID)"),
 					default: sup.tax_id || "",
 				},
 				{
@@ -1666,7 +1670,7 @@ frappe.ready(() => {
 				const cVal = (sup.country || addr.country || "").trim();
 				const hasOpts = (d.tax_withholding_categories || []).length > 0;
 				const wrap = controls.tax_withholding_category.$wrapper.parent();
-				wrap.style.display = cVal && cVal !== "Saudi Arabia" && hasOpts ? "" : "none";
+				wrap.toggle(Boolean(cVal && cVal !== "Saudi Arabia" && hasOpts));
 			}
 		}
 
@@ -1689,7 +1693,8 @@ frappe.ready(() => {
 				values[k] = ctrl.get_value();
 			});
 			const supCountry = (sup.country || addr.country || "").trim();
-			if (activeStep === 1 && !(values.tax_id || "").trim()) {
+			const vatRequired = supCountry === "Saudi Arabia" || sup.supplier_type === "Company";
+			if (activeStep === 1 && vatRequired && !(values.tax_id || "").trim()) {
 				frappe.msgprint(__("VAT No (Tax ID) is mandatory."));
 				return;
 			}

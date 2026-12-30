@@ -500,6 +500,7 @@ def get_supplier_portal_data() -> dict:
 			"supplier_name": supplier_doc.supplier_name,
 			"custom_supplier_name_ar": supplier_doc.get("custom_supplier_name_ar") or "",
 			"supplier_group": supplier_doc.supplier_group,
+			"supplier_type": supplier_doc.supplier_type,
 			"supplier_status": supplier_status,
 			"country": supplier_doc.country,
 			"tax_withholding_category": supplier_doc.tax_withholding_category,
@@ -939,6 +940,13 @@ def validate_supplier_onboarding_status(doc, method=None):
 				"(select 'Withholding Not Applicable' if exempt)."
 			)
 		)
+	if (
+		is_enabling
+		and country == "Saudi Arabia"
+		and (doc.get("supplier_type") or "") == "Company"
+		and not doc.get("tax_id")
+	):
+		frappe.throw(_("VAT No (Tax ID) is mandatory before enabling a Saudi Company supplier."))
 
 	if getattr(doc.flags, "from_onboarding_portal", False):
 		return
