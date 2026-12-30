@@ -991,18 +991,22 @@ def set_purchase_order_defaults_and_validate(doc, method=None):
 				frappe.PermissionError,
 			)
 
+	prev_state = (doc.get_doc_before_save() or {}).get("workflow_state") or ""
+	is_finance_approving = doc.has_value_changed("workflow_state") and (
+		(prev_state == "Awaiting Finance Specialist" and state in ("Awaiting CEO Approval", "Approved"))
+		or ("Finance Specialist" in frappe.get_roles(user) and state in ("Awaiting CEO Approval", "Approved"))
+	)
+	if is_finance_approving:
+		missing_cc = not doc.get("cost_center") and any(
+			not row.get("cost_center") for row in (doc.get("items") or [])
+		)
+		if missing_cc:
+			frappe.throw(_("Please select Cost Center before approving this Purchase Order."))
+
 
 def retrigger_po_workflow_on_update_items(doc, method=None):
 	"""Re-trigger Purchase Order approval flow when items/rates are updated via Update Items."""
 	if doc.docstatus != 1:
-		return
-
-	cmd = (frappe.form_dict.get("cmd") or "") if hasattr(frappe, "form_dict") and frappe.form_dict else ""
-	is_update_items = (
-		cmd == "erpnext.controllers.accounts_controller.update_child_qty_rate"
-		or frappe.flags.get("in_po_update_items")
-	)
-	if not is_update_items:
 		return
 
 	wf_name = frappe.db.get_value("Workflow", {"document_type": "Purchase Order", "is_active": 1}, "name")
@@ -1010,12 +1014,34 @@ def retrigger_po_workflow_on_update_items(doc, method=None):
 		return
 
 	wf_state_field = frappe.db.get_value("Workflow", wf_name, "workflow_state_field") or "workflow_state"
+	cmd = (frappe.form_dict.get("cmd") or "") if hasattr(frappe, "form_dict") and frappe.form_dict else ""
+	req_path = getattr(getattr(frappe, "request", None), "path", "") or ""
+	is_update_items = (
+		cmd == "erpnext.controllers.accounts_controller.update_child_qty_rate"
+		or req_path.endswith("update_child_qty_rate")
+		or frappe.flags.get("in_po_update_items")
+		or (doc.get(wf_state_field) == "Approved" and not doc.has_value_changed(wf_state_field))
+	)
+	if not is_update_items:
+		return
+
 	reapproval_state = frappe.db.get_value(
 		"Workflow Document State",
 		{"parent": wf_name, "doc_status": "1", "state": "Re-Approval: Direct Manager"},
 		"state",
+	) or frappe.db.get_value(
+		"Workflow Document State",
+		{"parent": wf_name, "doc_status": "1", "state": ["like", "Re-Approval%"]},
+		"state",
 	)
-	if reapproval_state and doc.get(wf_state_field) != reapproval_state:
+	if not reapproval_state:
+		frappe.throw(
+			_(
+				"Workflow '{0}' is missing a 'Re-Approval: Direct Manager' (Doc Status = 1) state for Update Items re-approval."
+			).format(wf_name)
+		)
+
+	if doc.get(wf_state_field) != reapproval_state:
 		doc.db_set(wf_state_field, reapproval_state, update_modified=False)
 		doc.add_comment(
 			"Workflow",
