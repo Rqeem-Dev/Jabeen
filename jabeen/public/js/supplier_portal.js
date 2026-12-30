@@ -1122,9 +1122,15 @@ frappe.ready(() => {
 	}
 
 	function openCreatePoInvoiceModal(poName) {
+		const poObj = ((state.data && state.data.purchase_orders) || []).find(
+			(p) => p.name === poName
+		);
+		const poCurrency = (poObj && poObj.currency) || "SAR";
+		let invItems = ((poObj && poObj.items) || []).map((r) => ({ ...r }));
 		const uploadedUrls = [];
 		const d = new frappe.ui.Dialog({
 			title: __("Create Purchase Invoice — {0}", [poName]),
+			size: "large",
 			fields: [
 				{
 					fieldname: "bill_no",
@@ -1140,6 +1146,11 @@ frappe.ready(() => {
 					reqd: 1,
 				},
 				{
+					fieldname: "items_html",
+					fieldtype: "HTML",
+					label: __("Purchase Order Items"),
+				},
+				{
 					fieldname: "attachments_html",
 					fieldtype: "HTML",
 					label: __("Attachments"),
@@ -1147,12 +1158,30 @@ frappe.ready(() => {
 			],
 			primary_action_label: __("Create Purchase Invoice"),
 			primary_action(values) {
+				if (!invItems.length) {
+					frappe.msgprint(__("Please keep at least one item to invoice."));
+					return;
+				}
+				if (invItems.some((r) => !(Number(r.qty) > 0))) {
+					frappe.msgprint(__("All item quantities must be greater than 0."));
+					return;
+				}
+				if (!uploadedUrls.length) {
+					frappe.msgprint(__("Please attach the Purchase Invoice PDF."));
+					return;
+				}
 				frappe.call({
 					method: "jabeen.api.supplier_portal.create_purchase_invoice_from_po",
 					args: {
 						purchase_order: poName,
 						bill_no: values.bill_no,
 						bill_date: values.bill_date,
+						items: JSON.stringify(
+							invItems.map((r) => ({
+								po_detail: r.po_detail,
+								qty: Number(r.qty),
+							}))
+						),
 						attachments: uploadedUrls,
 					},
 					freeze: true,
@@ -1178,12 +1207,91 @@ frappe.ready(() => {
 		});
 		d.show();
 
+		const $itemsWrap = d.get_field("items_html").$wrapper;
+		const renderItemsTable = () => {
+			if (!invItems.length) {
+				$itemsWrap.html(
+					`<div class="text-muted small" style="padding:8px 0;">${__(
+						"No remaining unbilled items."
+					)}</div>`
+				);
+				return;
+			}
+			const rowsHtml = invItems
+				.map(
+					(r, idx) => `
+				<tr data-idx="${idx}">
+					<td><strong>${frappe.utils.escape_html(r.item_name || r.item_code)}</strong></td>
+					<td>${frappe.utils.escape_html(r.uom || "-")}</td>
+					<td style="width:110px;">
+						<input type="number" class="form-control input-xs sp-inv-qty" data-idx="${idx}" min="0.01" max="${
+						r.remaining_qty
+					}" step="any" value="${r.qty}" />
+					</td>
+					<td class="text-right">${frappe.utils.escape_html(poCurrency)} ${Number(r.rate || 0).toFixed(
+						2
+					)}</td>
+					<td class="text-right sp-inv-amt">${frappe.utils.escape_html(poCurrency)} ${(
+						Number(r.qty || 0) * Number(r.rate || 0)
+					).toFixed(2)}</td>
+					<td class="text-center" style="width:70px;">
+						<button type="button" class="btn btn-xs btn-danger sp-inv-del" data-idx="${idx}">✕</button>
+					</td>
+				</tr>`
+				)
+				.join("");
+			$itemsWrap.html(`
+				<div style="margin:8px 0;">
+					<label style="font-size:12px;font-weight:600;">${__(
+						"Items (Edit Qty or Remove; Rate is fixed from PO)"
+					)}</label>
+					<table class="table table-bordered table-condensed" style="margin-top:4px;font-size:12px;">
+						<thead>
+							<tr>
+								<th>${__("Item")}</th>
+								<th>${__("UOM")}</th>
+								<th>${__("Qty")}</th>
+								<th class="text-right">${__("Rate")}</th>
+								<th class="text-right">${__("Amount")}</th>
+								<th class="text-center">${__("Remove")}</th>
+							</tr>
+						</thead>
+						<tbody>${rowsHtml}</tbody>
+					</table>
+				</div>
+			`);
+			$itemsWrap.find(".sp-inv-qty").on("input", (e) => {
+				const idx = Number(e.currentTarget.dataset.idx);
+				let val = Number(e.currentTarget.value);
+				const maxQ = Number(invItems[idx].remaining_qty);
+				if (val > maxQ) {
+					val = maxQ;
+					e.currentTarget.value = maxQ;
+				}
+				invItems[idx].qty = val;
+				$(e.currentTarget)
+					.closest("tr")
+					.find(".sp-inv-amt")
+					.text(
+						`${poCurrency} ${(
+							Number(val || 0) * Number(invItems[idx].rate || 0)
+						).toFixed(2)}`
+					);
+			});
+			$itemsWrap.find(".sp-inv-del").on("click", (e) => {
+				const idx = Number(e.currentTarget.dataset.idx);
+				invItems.splice(idx, 1);
+				renderItemsTable();
+			});
+		};
+		renderItemsTable();
+
 		const $attWrap = d.get_field("attachments_html").$wrapper;
 		$attWrap.html(`
 			<div style="margin-top:6px;">
-				<label style="font-size:12px;font-weight:600;">${__("Invoice Attachments (Multiple)")}</label>
+				<label style="font-size:12px;font-weight:600;">${__("Purchase Invoice PDF *")}</label>
 				<div style="display:flex;align-items:center;gap:8px;margin-top:4px;">
-					<input type="file" multiple class="sp-po-inv-files" />
+					<input type="file" accept=".pdf,application/pdf" multiple class="sp-po-inv-files" />
 				</div>
 				<div class="sp-po-inv-file-list text-muted small" style="margin-top:6px;"></div>
 			</div>
@@ -1549,9 +1657,8 @@ frappe.ready(() => {
 				},
 				{
 					fieldname: "county",
-					fieldtype: "Autocomplete",
+					fieldtype: "Data",
 					label: __("City Name"),
-					options: d.saudi_cities || [],
 					default: addr.county || "",
 				},
 				{

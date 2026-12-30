@@ -18,6 +18,18 @@ frappe.ui.form.on("Purchase Order", {
 			frm.set_value("custom_po_type", "Blanket Order");
 		}
 		apply_po_print_format(frm);
+		if (frm.doc.docstatus === 1 && (frm.doc.workflow_state || "").startsWith("Re:")) {
+			frm.dashboard.set_headline_alert(
+				__("This Purchase Order is On Hold pending Re-Approval ({0}).", [
+					frm.doc.workflow_state,
+				]),
+				"orange"
+			);
+			setTimeout(() => {
+				frm.page.inner_toolbar.find('.inner-group-button[data-label="Create"]').hide();
+				frm.page.remove_inner_button(__("Resume"), __("Status"));
+			}, 100);
+		}
 	},
 
 	custom_po_type(frm) {

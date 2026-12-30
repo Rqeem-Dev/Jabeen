@@ -449,6 +449,34 @@ def get_supplier_portal_data() -> dict:
 		order_by="transaction_date desc",
 		limit=50,
 	)
+	po_names = [po.name for po in purchase_orders]
+	po_items_map: dict[str, list[dict]] = {}
+	if po_names:
+		for row in frappe.get_all(
+			"Purchase Order Item",
+			filters={"parent": ["in", po_names], "parenttype": "Purchase Order"},
+			fields=["name", "parent", "item_code", "item_name", "qty", "billed_amt", "rate", "uom", "amount"],
+			order_by="idx asc",
+		):
+			qty = flt(row.qty)
+			rate = flt(row.rate)
+			billed_qty = (flt(row.billed_amt) / rate) if rate > 0 else 0.0
+			rem_qty = max(0.0, flt(qty - billed_qty, 4))
+			if rem_qty > 0:
+				po_items_map.setdefault(row.parent, []).append(
+					{
+						"po_detail": row.name,
+						"item_code": row.item_code,
+						"item_name": row.item_name or row.item_code,
+						"qty": qty,
+						"remaining_qty": rem_qty,
+						"rate": rate,
+						"uom": row.uom or "",
+						"amount": flt(rem_qty * rate, 2),
+					}
+				)
+	for po in purchase_orders:
+		po["items"] = po_items_map.get(po.name, [])
 
 	purchase_invoices = frappe.get_all(
 		"Purchase Invoice",
@@ -1244,9 +1272,10 @@ def create_purchase_invoice_from_po(
 	purchase_order: str,
 	bill_no: str,
 	bill_date: str,
+	items=None,
 	attachments=None,
 ) -> dict:
-	"""Create a Draft Purchase Invoice from a Purchase Order for the portal Supplier with multiple attachments."""
+	"""Create a Draft Purchase Invoice from a Purchase Order for the portal Supplier with partial qty and PDF."""
 	supplier_name = _get_portal_supplier()
 	if not (bill_no or "").strip():
 		frappe.throw(_("Supplier Invoice No is mandatory."))
@@ -1258,12 +1287,26 @@ def create_purchase_invoice_from_po(
 		frappe.throw(_("Not permitted to create invoice for Purchase Order {0}.").format(purchase_order))
 	if po.docstatus != 1:
 		frappe.throw(_("Purchase Order {0} is not submitted.").format(purchase_order))
-	if flt(po.per_billed) >= 100 or po.status in ("Closed", "Cancelled", "Completed"):
-		frappe.throw(_("Purchase Order {0} is already billed or closed.").format(purchase_order))
+	if flt(po.per_billed) >= 100 or po.status in ("Closed", "Cancelled", "Completed", "On Hold"):
+		frappe.throw(_("Purchase Order {0} is already billed, closed, or on hold.").format(purchase_order))
 
 	if isinstance(attachments, str):
 		attachments = json.loads(attachments)
 	file_urls = [u.strip() for u in (attachments or []) if isinstance(u, str) and u.strip()]
+	if not file_urls:
+		frappe.throw(_("Please attach the Purchase Invoice PDF before submitting."))
+
+	if isinstance(items, str):
+		items = json.loads(items)
+	qty_by_po_detail: dict[str, float] = {}
+	if items is not None:
+		for entry in items or []:
+			po_detail = (entry.get("po_detail") or "").strip()
+			qty = flt(entry.get("qty"))
+			if po_detail and qty > 0:
+				qty_by_po_detail[po_detail] = qty
+		if not qty_by_po_detail:
+			frappe.throw(_("Please keep at least one item with a positive quantity."))
 
 	from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_invoice
 
@@ -1271,8 +1314,29 @@ def create_purchase_invoice_from_po(
 	try:
 		frappe.set_user("Administrator")
 		pi = make_purchase_invoice(purchase_order)
+		if items is not None:
+			filtered_items = []
+			for row in pi.items or []:
+				if row.po_detail in qty_by_po_detail:
+					new_qty = qty_by_po_detail[row.po_detail]
+					if new_qty > flt(row.qty) + 1e-6:
+						frappe.throw(
+							_("Quantity for {0} cannot exceed remaining PO quantity ({1}).").format(
+								row.item_code, row.qty
+							)
+						)
+					row.qty = new_qty
+					row.amount = flt(row.qty * flt(row.rate), 2)
+					filtered_items.append(row)
+			if not filtered_items:
+				frappe.throw(_("No valid Purchase Order items selected."))
+			pi.set("items", filtered_items)
+			pi.run_method("calculate_taxes_and_totals")
+
 		pi.bill_no = bill_no.strip()
 		pi.bill_date = bill_date.strip()
+		if pi.meta.has_field("custom_attach"):
+			pi.custom_attach = file_urls[0]
 		pi.flags.ignore_permissions = True
 		pi.insert(ignore_permissions=True)
 

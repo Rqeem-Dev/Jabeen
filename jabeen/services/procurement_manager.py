@@ -1015,6 +1015,16 @@ def retrigger_po_workflow_on_update_items(doc, method=None):
 		return
 
 	wf_state_field = frappe.db.get_value("Workflow", wf_name, "workflow_state_field") or "workflow_state"
+
+	# Auto-resume On Hold Purchase Order once Re-Approval reaches Approved
+	if doc.has_value_changed(wf_state_field) and doc.get(wf_state_field) == "Approved":
+		if doc.status == "On Hold":
+			doc.status = None
+			doc.set_status(update=True)
+			doc.db_set("status", doc.status, update_modified=False)
+			doc.add_comment("Workflow", _("Purchase Order resumed after final Re-Approval."))
+		return
+
 	cmd = (frappe.form_dict.get("cmd") or "") if hasattr(frappe, "form_dict") and frappe.form_dict else ""
 	req_path = getattr(getattr(frappe, "request", None), "path", "") or ""
 	is_update_items = (
@@ -1029,26 +1039,19 @@ def retrigger_po_workflow_on_update_items(doc, method=None):
 	target_state = (
 		frappe.db.get_value(
 			"Workflow Document State",
-			{"parent": wf_name, "state": "Awaiting End User"},
+			{"parent": wf_name, "state": "Re: Awaiting End User"},
 			"state",
 		)
-		or "Awaiting End User"
+		or "Re: Awaiting End User"
 	)
 
-	frappe.db.sql(
-		f"UPDATE `tabPurchase Order` SET docstatus = 0, `{wf_state_field}` = %s WHERE name = %s",
-		(target_state, doc.name),
-	)
-	for child_dt in ("Purchase Order Item", "Purchase Taxes and Charges", "Payment Schedule"):
-		frappe.db.sql(
-			f"UPDATE `tab{child_dt}` SET docstatus = 0 WHERE parent = %s AND parenttype = 'Purchase Order'",
-			(doc.name,),
-		)
-	doc.docstatus = 0
+	doc.db_set(wf_state_field, target_state, update_modified=False)
+	doc.db_set("status", "On Hold", update_modified=False)
 	doc.set(wf_state_field, target_state)
+	doc.status = "On Hold"
 	doc.add_comment(
 		"Workflow",
-		_("Purchase Order items updated via Update Items; workflow restarted from {0}.").format(target_state),
+		_("Purchase Order items updated via Update Items; put On Hold pending {0}.").format(target_state),
 	)
 
 

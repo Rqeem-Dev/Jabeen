@@ -295,6 +295,14 @@ APP_OWNED_CUSTOM_FIELDS: dict[str, list[dict]] = {
 			"read_only": 1,
 			"module": APP_MODULE,
 		},
+		{
+			"fieldname": "custom_attach",
+			"fieldtype": "Attach",
+			"label": "Attach",
+			"insert_after": "apply_tds",
+			"reqd": 1,
+			"module": APP_MODULE,
+		},
 	],
 	"Overtime Request": [
 		{
@@ -789,4 +797,5 @@ DATA_BEARING_CUSTOM_FIELDS: list[tuple[str, str]] = [
 	("Contract", "custom_payment_terms_template"),
 	("Contract", "custom_contract_amount"),
 	("Purchase Invoice", "custom_contract"),
+	("Purchase Invoice", "custom_attach"),
 ]
