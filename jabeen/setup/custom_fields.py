@@ -291,7 +291,7 @@ APP_OWNED_CUSTOM_FIELDS: dict[str, list[dict]] = {
 			"fieldtype": "Link",
 			"options": "Contract",
 			"label": "Contract",
-			"insert_after": "supplier",
+			"insert_after": "additional_info_section",
 			"read_only": 1,
 			"module": APP_MODULE,
 		},
