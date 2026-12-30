@@ -1181,17 +1181,15 @@ frappe.ready(() => {
 				},
 				{ fieldname: "sb_inv_att", fieldtype: "Section Break" },
 				{
-					fieldname: "invoice_pdf",
-					fieldtype: "Attach",
-					label: __("Purchase Invoice PDF"),
-					default: (invObj && invObj.custom_attach) || "",
-					reqd: 1,
+					fieldname: "invoice_pdf_html",
+					fieldtype: "HTML",
 				},
 			],
 			primary_action_label: isEdit
 				? __("Save Purchase Invoice")
 				: __("Create Purchase Invoice"),
 			primary_action(values) {
+				const pdfUrl = pdfCtrl ? pdfCtrl.get_value() : "";
 				if (!invItems.length) {
 					frappe.msgprint(__("Please keep at least one item to invoice."));
 					return;
@@ -1200,7 +1198,7 @@ frappe.ready(() => {
 					frappe.msgprint(__("All item quantities must be greater than 0."));
 					return;
 				}
-				if (!values.invoice_pdf) {
+				if (!pdfUrl) {
 					frappe.msgprint(__("Please attach the Purchase Invoice PDF."));
 					return;
 				}
@@ -1219,7 +1217,7 @@ frappe.ready(() => {
 									qty: Number(r.qty),
 								}))
 							),
-							attachments: [values.invoice_pdf],
+							attachments: [pdfUrl],
 					  }
 					: {
 							purchase_order: poName,
@@ -1231,7 +1229,7 @@ frappe.ready(() => {
 									qty: Number(r.qty),
 								}))
 							),
-							attachments: [values.invoice_pdf],
+							attachments: [pdfUrl],
 					  };
 				frappe.call({
 					method,
@@ -1259,7 +1257,19 @@ frappe.ready(() => {
 				});
 			},
 		});
+		let pdfCtrl = null;
 		d.show();
+
+		const $attWrap = d.get_field("invoice_pdf_html").$wrapper;
+		$attWrap.empty();
+		pdfCtrl = makePortalAttachControl(
+			$attWrap[0],
+			__("Purchase Invoice PDF"),
+			(invObj && invObj.custom_attach) || "",
+			true
+		);
+		const pdfInput = $attWrap[0].querySelector(".sp-attach-input");
+		if (pdfInput) pdfInput.setAttribute("accept", ".pdf,application/pdf");
 
 		const $itemsWrap = d.get_field("items_html").$wrapper;
 		const calcGrandTotal = () =>
