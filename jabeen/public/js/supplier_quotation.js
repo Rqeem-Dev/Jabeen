@@ -20,6 +20,18 @@ frappe.ui.form.on("Supplier Quotation", {
 				__("Create")
 			);
 		}
+		if (frm.doc.workflow_state === "Awarded") {
+			frm.add_custom_button(
+				__("Contract"),
+				() => {
+					frappe.model.open_mapped_doc({
+						method: "jabeen.services.procurement_manager.make_contract_from_sq",
+						frm,
+					});
+				},
+				__("Create")
+			);
+		}
 		if (!frm.is_new() && frm.doc.workflow_state === "Draft") {
 			frappe.db
 				.get_value(

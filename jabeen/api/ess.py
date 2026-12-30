@@ -16,6 +16,7 @@ DEFAULT_CARD_ORDER = [
 	"business_trip",
 	"employee_advance",
 	"sport_club_subscription",
+	"education_expense",
 ]
 
 ESS_REQUEST_DOCTYPES = (
@@ -25,6 +26,7 @@ ESS_REQUEST_DOCTYPES = (
 	("Business Trip", "workflow_state", "posting_date"),
 	("Employee Advance", "status", "posting_date"),
 	("Sport Club Subscription", "workflow_state", "subscription_start_date"),
+	("Education Expense", "workflow_state", "period_start_date"),
 )
 
 
@@ -81,7 +83,14 @@ def _get_team_approvals(emp_id: str | None) -> list[dict]:
 	# Batch-fetch ToDo-referenced docs instead of N+1 get_doc calls
 	for dt, names in todo_names_by_dt.items():
 		sf, df = dt_meta_map[dt]
-		for row in _fetch_ess_candidates(dt, {"name": ["in", list(dict.fromkeys(names))], "docstatus": ["<", 2]}, sf, df, wf_map[dt], limit=20):
+		for row in _fetch_ess_candidates(
+			dt,
+			{"name": ["in", list(dict.fromkeys(names))], "docstatus": ["<", 2]},
+			sf,
+			df,
+			wf_map[dt],
+			limit=20,
+		):
 			candidates[(dt, row["name"])] = row
 
 	# 2. Direct reports' pending requests
@@ -228,6 +237,9 @@ def get_ess_dashboard_data() -> dict:
 			"Sport Club Subscription", {"employee": emp_id, "docstatus": 0}
 		)
 		if frappe.db.exists("DocType", "Sport Club Subscription")
+		else 0,
+		"education_expense": frappe.db.count("Education Expense", {"employee": emp_id, "docstatus": 0})
+		if frappe.db.exists("DocType", "Education Expense")
 		else 0,
 	}
 

@@ -36,6 +36,7 @@ def extend_expense_claim_dashboard(data: dict) -> dict:
 	data = data or {}
 	non_standard = dict(data.get("non_standard_fieldnames") or {})
 	non_standard["Business Trip"] = "expense_claim"
+	non_standard["Education Expense"] = "expense_claim"
 	data["non_standard_fieldnames"] = non_standard
 
 	transactions = list(data.get("transactions") or [])
@@ -45,9 +46,11 @@ def extend_expense_claim_dashboard(data: dict) -> dict:
 		if group.get("label") == "Reference" or "Employee Advance" in items:
 			if "Business Trip" not in items:
 				items.append("Business Trip")
+			if "Education Expense" not in items:
+				items.append("Education Expense")
 			placed = True
 			break
 	if not placed:
-		transactions.append({"label": "Reference", "items": ["Business Trip"]})
+		transactions.append({"label": "Reference", "items": ["Business Trip", "Education Expense"]})
 	data["transactions"] = transactions
 	return data

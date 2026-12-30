@@ -149,6 +149,10 @@
 	--ess-accent: #0d9488;
 }
 
+.ess-module-card:has(.ess-icon-education_expense) {
+	--ess-accent: #4f46e5;
+}
+
 .ess-module-card.sortable-ghost {
 	opacity: 0.45;
 }
@@ -222,6 +226,11 @@
 .ess-icon-sport_club_subscription {
 	background: #f0fdfa;
 	color: #0d9488;
+}
+
+.ess-icon-education_expense {
+	background: #eef2ff;
+	color: #4f46e5;
 }
 
 .ess-card-title {

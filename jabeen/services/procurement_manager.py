@@ -2,6 +2,7 @@
 
 import frappe
 from frappe import _
+from frappe.utils import flt
 
 BUYER_OVERRIDE_ROLES = {"System Manager", "Purchase Manager", "Section Head"}
 
@@ -1005,7 +1006,7 @@ def set_purchase_order_defaults_and_validate(doc, method=None):
 
 
 def retrigger_po_workflow_on_update_items(doc, method=None):
-	"""Re-trigger Purchase Order approval flow when items/rates are updated via Update Items."""
+	"""Reset Purchase Order to Awaiting End User (docstatus=0) when updated via Update Items."""
 	if doc.docstatus != 1:
 		return
 
@@ -1025,27 +1026,63 @@ def retrigger_po_workflow_on_update_items(doc, method=None):
 	if not is_update_items:
 		return
 
-	reapproval_state = frappe.db.get_value(
-		"Workflow Document State",
-		{"parent": wf_name, "doc_status": "1", "state": "Re-Approval: Direct Manager"},
-		"state",
-	) or frappe.db.get_value(
-		"Workflow Document State",
-		{"parent": wf_name, "doc_status": "1", "state": ["like", "Re-Approval%"]},
-		"state",
+	target_state = (
+		frappe.db.get_value(
+			"Workflow Document State",
+			{"parent": wf_name, "state": "Awaiting End User"},
+			"state",
+		)
+		or "Awaiting End User"
 	)
-	if not reapproval_state:
-		frappe.throw(
-			_(
-				"Workflow '{0}' is missing a 'Re-Approval: Direct Manager' (Doc Status = 1) state for Update Items re-approval."
-			).format(wf_name)
-		)
 
-	if doc.get(wf_state_field) != reapproval_state:
-		doc.db_set(wf_state_field, reapproval_state, update_modified=False)
-		doc.add_comment(
-			"Workflow",
-			_("Purchase Order items updated via Update Items; re-approval required ({0}).").format(
-				reapproval_state
-			),
+	frappe.db.sql(
+		f"UPDATE `tabPurchase Order` SET docstatus = 0, `{wf_state_field}` = %s WHERE name = %s",
+		(target_state, doc.name),
+	)
+	for child_dt in ("Purchase Order Item", "Purchase Taxes and Charges", "Payment Schedule"):
+		frappe.db.sql(
+			f"UPDATE `tab{child_dt}` SET docstatus = 0 WHERE parent = %s AND parenttype = 'Purchase Order'",
+			(doc.name,),
 		)
+	doc.docstatus = 0
+	doc.set(wf_state_field, target_state)
+	doc.add_comment(
+		"Workflow",
+		_("Purchase Order items updated via Update Items; workflow restarted from {0}.").format(target_state),
+	)
+
+
+@frappe.whitelist()
+def make_contract_from_sq(source_name: str, target_doc=None):
+	"""Map an Awarded Supplier Quotation to a Contract."""
+	sq = frappe.get_doc("Supplier Quotation", source_name)
+	if sq.get("workflow_state") != "Awarded":
+		frappe.throw(_("Only CEO-Awarded Supplier Quotations can create a Contract."))
+
+	contract = frappe.new_doc("Contract")
+	contract.party_type = "Supplier"
+	contract.party_name = sq.supplier
+	contract.custom_supplier_quotation = sq.name
+	contract.custom_purchase_request = sq.get("custom_purchase_request")
+	contract.custom_payment_terms_template = sq.get("payment_terms_template")
+	contract.custom_contract_amount = flt(sq.grand_total)
+	contract.contract_terms = sq.get("terms") or ""
+	return contract
+
+
+@frappe.whitelist()
+def make_purchase_invoice_from_contract(source_name: str, target_doc=None):
+	"""Create a Purchase Invoice linked to a Contract."""
+	contract = frappe.get_doc("Contract", source_name)
+	pi = frappe.new_doc("Purchase Invoice")
+	pi.supplier = contract.party_name
+	pi.custom_contract = contract.name
+	if contract.get("custom_payment_terms_template"):
+		pi.payment_terms_template = contract.custom_payment_terms_template
+	return pi
+
+
+def validate_payment_entry_attachment(doc, method=None):
+	"""Require at least one attached File before submitting a Payment Entry."""
+	if not frappe.db.exists("File", {"attached_to_doctype": "Payment Entry", "attached_to_name": doc.name}):
+		frappe.throw(_("Please attach at least one supporting document before submitting Payment Entry."))

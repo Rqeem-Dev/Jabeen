@@ -713,6 +713,21 @@ def get_pr_procurement_details(purchase_request: str) -> dict:
 			all_comm_users.update(comm_users_map.get(s.name, []))
 		comm_user_profiles = _user_profile_map(all_comm_users)
 
+		sq_files_map: dict[str, list[dict]] = {}
+		if sq_names:
+			for f in frappe.get_all(
+				"File",
+				filters={
+					"attached_to_doctype": "Supplier Quotation",
+					"attached_to_name": ["in", sq_names],
+				},
+				fields=["attached_to_name", "file_url", "file_name"],
+				order_by="creation asc",
+			):
+				sq_files_map.setdefault(f.attached_to_name, []).append(
+					{"file_url": f.file_url, "file_name": f.file_name or f.file_url}
+				)
+
 		total_sqs = len(sq_rows)
 		for idx, s in enumerate(sq_rows, start=1):
 			if scope["is_commercial_only"]:
@@ -764,6 +779,7 @@ def get_pr_procurement_details(purchase_request: str) -> dict:
 						}
 						for u in comm_users_map.get(s.name, [])
 					],
+					"attachments": sq_files_map.get(s.name, []),
 					"workflow_state": wf_state,
 				}
 			)
@@ -970,14 +986,12 @@ def bulk_assign_technical_evaluators(
 def submit_technical_evaluation_batch(
 	purchase_request: str,
 	decisions,
-	working_sheet: str,
+	working_sheet: str | None = None,
 	justification: str | None = None,
 ) -> dict:
-	"""Attach one Working Sheet and per-row (or shared) Justification, then submit Technical Evaluations."""
+	"""Attach optional Working Sheet and per-row (or shared) Justification, then submit Technical Evaluations."""
 	if isinstance(decisions, str):
 		decisions = json.loads(decisions)
-	if not working_sheet:
-		frappe.throw(_("Please attach a Working Sheet before submitting."))
 
 	submitted = []
 	for item in decisions or []:
@@ -991,7 +1005,8 @@ def submit_technical_evaluation_batch(
 		te = frappe.get_doc("Technical Evaluation", te_name)
 		if te.docstatus != 0:
 			continue
-		te.working_sheet = working_sheet
+		if working_sheet:
+			te.working_sheet = working_sheet
 		te.justification = row_just
 		te.workflow_state = decision
 		te.submit()
@@ -1117,10 +1132,18 @@ def process_commercial_proposal_decision(
 
 
 @frappe.whitelist()
-def submit_commercial_evaluation_batch(purchase_request: str, decisions) -> dict:
-	"""Batch-process Commercial Committee Approve/Reject decisions with Priority."""
+def submit_commercial_evaluation_batch(
+	purchase_request: str,
+	decisions,
+	approval_doc: str | None = None,
+) -> dict:
+	"""Batch-process Commercial Committee Approve/Reject decisions with Priority and Approval Document."""
 	if isinstance(decisions, str):
 		decisions = json.loads(decisions)
+
+	has_approval = any((item or {}).get("decision") == "Approved" for item in (decisions or []))
+	if has_approval and not approval_doc:
+		frappe.throw(_("Please attach a Commercial Committee Approval Document before submitting."))
 
 	submitted = []
 	for item in decisions or []:
@@ -1128,6 +1151,24 @@ def submit_commercial_evaluation_batch(purchase_request: str, decisions) -> dict
 		decision = item.get("decision")
 		if not sq_name or decision not in ("Approved", "Rejected"):
 			continue
+		if decision == "Approved" and approval_doc:
+			if not frappe.db.exists(
+				"File",
+				{
+					"attached_to_doctype": "Supplier Quotation",
+					"attached_to_name": sq_name,
+					"file_url": approval_doc,
+				},
+			):
+				frappe.get_doc(
+					{
+						"doctype": "File",
+						"file_url": approval_doc,
+						"attached_to_doctype": "Supplier Quotation",
+						"attached_to_name": sq_name,
+						"is_private": 1 if str(approval_doc).startswith("/private/") else 0,
+					}
+				).insert(ignore_permissions=True)
 		res = process_commercial_proposal_decision(
 			supplier_quotation=sq_name,
 			decision=decision,
@@ -1135,6 +1176,37 @@ def submit_commercial_evaluation_batch(purchase_request: str, decisions) -> dict
 		)
 		submitted.append(res)
 	return {"submitted": submitted}
+
+
+@frappe.whitelist()
+def add_procurement_attachments(doctype: str, docname: str, file_urls) -> dict:
+	"""Attach multiple files to a Technical Evaluation or Supplier Quotation."""
+	if doctype not in ("Technical Evaluation", "Supplier Quotation"):
+		frappe.throw(_("Unsupported DocType for attachments: {0}").format(doctype))
+	if not frappe.db.exists(doctype, docname):
+		frappe.throw(_("{0} {1} does not exist.").format(doctype, docname))
+
+	if isinstance(file_urls, str):
+		file_urls = json.loads(file_urls)
+	added = []
+	for url in file_urls or []:
+		if not url:
+			continue
+		if not frappe.db.exists(
+			"File",
+			{"attached_to_doctype": doctype, "attached_to_name": docname, "file_url": url},
+		):
+			frappe.get_doc(
+				{
+					"doctype": "File",
+					"file_url": url,
+					"attached_to_doctype": doctype,
+					"attached_to_name": docname,
+					"is_private": 1 if str(url).startswith("/private/") else 0,
+				}
+			).insert(ignore_permissions=True)
+			added.append(url)
+	return {"added": added}
 
 
 @frappe.whitelist()

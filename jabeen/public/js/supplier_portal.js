@@ -581,6 +581,9 @@ frappe.ready(() => {
 		root.querySelectorAll("[data-view-order]").forEach((btn) => {
 			btn.onclick = () => openOrderDetailModal(btn.dataset.viewOrder);
 		});
+		root.querySelectorAll("[data-create-po-invoice]").forEach((btn) => {
+			btn.onclick = () => openCreatePoInvoiceModal(btn.dataset.createPoInvoice);
+		});
 	}
 
 	function renderTabContent() {
@@ -655,17 +658,31 @@ frappe.ready(() => {
 				headers: `<tr><th>${__("Purchase Order")}</th><th>${__("Date")}</th><th>${__(
 					"Required By"
 				)}</th><th>${__("Total")}</th><th>${__("Status")}</th><th></th></tr>`,
-				renderRow: (o) => `
+				renderRow: (o) => {
+					const canInvoice =
+						flt(o.per_billed) < 100 &&
+						!["Closed", "Cancelled", "Completed"].includes(o.status);
+					return `
 					<tr>
 						<td><strong>${frappe.utils.escape_html(o.name)}</strong></td>
 						<td>${frappe.utils.escape_html(o.transaction_date || "")}</td>
 						<td>${frappe.utils.escape_html(o.schedule_date || "-")}</td>
 						<td>${frappe.utils.escape_html(o.currency || "")} ${flt(o.grand_total).toFixed(2)}</td>
 						<td>${statusBadge(o.status)}</td>
-						<td style="text-align:right;">
+						<td style="text-align:right;white-space:nowrap;">
+							${
+								canInvoice
+									? `<button class="sp-btn sp-btn-primary" data-create-po-invoice="${frappe.utils.escape_html(
+											o.name
+									  )}" style="margin-right:6px;">${__(
+											"Create Invoice"
+									  )}</button>`
+									: ""
+							}
 							<button class="sp-btn" data-view-order="${frappe.utils.escape_html(o.name)}">${__("View")}</button>
 						</td>
-					</tr>`,
+					</tr>`;
+				},
 			},
 			invoices: {
 				rows: d.purchase_invoices || [],
@@ -1089,8 +1106,115 @@ frappe.ready(() => {
 					primary_action_label: __("Close"),
 					primary_action: () => d.hide(),
 				});
+				if (
+					flt(doc.per_billed) < 100 &&
+					!["Closed", "Cancelled", "Completed"].includes(doc.status)
+				) {
+					d.set_secondary_action_label(__("Create Invoice"));
+					d.set_secondary_action(() => {
+						d.hide();
+						openCreatePoInvoiceModal(doc.name);
+					});
+				}
 				d.show();
 			},
+		});
+	}
+
+	function openCreatePoInvoiceModal(poName) {
+		const uploadedUrls = [];
+		const d = new frappe.ui.Dialog({
+			title: __("Create Purchase Invoice — {0}", [poName]),
+			fields: [
+				{
+					fieldname: "bill_no",
+					fieldtype: "Data",
+					label: __("Supplier Invoice No"),
+					reqd: 1,
+				},
+				{
+					fieldname: "bill_date",
+					fieldtype: "Date",
+					label: __("Supplier Invoice Date"),
+					default: frappe.datetime.get_today(),
+					reqd: 1,
+				},
+				{
+					fieldname: "attachments_html",
+					fieldtype: "HTML",
+					label: __("Attachments"),
+				},
+			],
+			primary_action_label: __("Create Purchase Invoice"),
+			primary_action(values) {
+				frappe.call({
+					method: "jabeen.api.supplier_portal.create_purchase_invoice_from_po",
+					args: {
+						purchase_order: poName,
+						bill_no: values.bill_no,
+						bill_date: values.bill_date,
+						attachments: uploadedUrls,
+					},
+					freeze: true,
+					callback(res) {
+						if (res.exc || !res.message) return;
+						d.hide();
+						frappe.show_alert({
+							message: __("Purchase Invoice {0} created.", [res.message.name]),
+							indicator: "green",
+						});
+						frappe.call({
+							method: "jabeen.api.supplier_portal.get_supplier_portal_data",
+							callback(refreshed) {
+								if (refreshed.message) {
+									state.data = refreshed.message;
+									render();
+								}
+							},
+						});
+					},
+				});
+			},
+		});
+		d.show();
+
+		const $attWrap = d.get_field("attachments_html").$wrapper;
+		$attWrap.html(`
+			<div style="margin-top:6px;">
+				<label style="font-size:12px;font-weight:600;">${__("Invoice Attachments (Multiple)")}</label>
+				<div style="display:flex;align-items:center;gap:8px;margin-top:4px;">
+					<input type="file" multiple class="sp-po-inv-files" />
+				</div>
+				<div class="sp-po-inv-file-list text-muted small" style="margin-top:6px;"></div>
+			</div>
+		`);
+		$attWrap.find(".sp-po-inv-files").on("change", async (e) => {
+			const files = Array.from(e.target.files || []);
+			const $list = $attWrap.find(".sp-po-inv-file-list");
+			for (const f of files) {
+				const fd = new FormData();
+				fd.append("file", f, f.name);
+				fd.append("is_private", "1");
+				const resp = await fetch("/api/method/upload_file", {
+					method: "POST",
+					headers: { "X-Frappe-CSRF-Token": frappe.csrf_token },
+					body: fd,
+				});
+				const data = await resp.json();
+				if (data.message && data.message.file_url) {
+					uploadedUrls.push(data.message.file_url);
+				}
+			}
+			$list.html(
+				uploadedUrls
+					.map(
+						(u) =>
+							`<div style="color:#15803d;">✓ ${frappe.utils.escape_html(
+								u.split("/").pop()
+							)}</div>`
+					)
+					.join("")
+			);
 		});
 	}
 
@@ -1365,7 +1489,7 @@ frappe.ready(() => {
 				{
 					fieldname: "tax_id",
 					fieldtype: "Data",
-					label: __("VAT No (Tax ID)"),
+					label: __("VAT No (Tax ID) *"),
 					default: sup.tax_id || "",
 				},
 				{
@@ -1373,6 +1497,12 @@ frappe.ready(() => {
 					fieldtype: "Data",
 					label: __("CR No"),
 					default: sup.cr_no || "",
+				},
+				{
+					fieldname: "custom_supplier_name_ar",
+					fieldtype: "Data",
+					label: __("Supplier Name (Arabic)"),
+					default: sup.custom_supplier_name_ar || "",
 				},
 				{
 					fieldname: "website",
@@ -1534,8 +1664,9 @@ frappe.ready(() => {
 			});
 			if (activeStep === 1 && controls.tax_withholding_category) {
 				const cVal = (sup.country || addr.country || "").trim();
+				const hasOpts = (d.tax_withholding_categories || []).length > 0;
 				const wrap = controls.tax_withholding_category.$wrapper.parent();
-				wrap.style.display = cVal && cVal !== "Saudi Arabia" ? "" : "none";
+				wrap.style.display = cVal && cVal !== "Saudi Arabia" && hasOpts ? "" : "none";
 			}
 		}
 
@@ -1558,10 +1689,15 @@ frappe.ready(() => {
 				values[k] = ctrl.get_value();
 			});
 			const supCountry = (sup.country || addr.country || "").trim();
+			if (activeStep === 1 && !(values.tax_id || "").trim()) {
+				frappe.msgprint(__("VAT No (Tax ID) is mandatory."));
+				return;
+			}
 			if (
 				activeStep === 1 &&
 				supCountry &&
 				supCountry !== "Saudi Arabia" &&
+				(d.tax_withholding_categories || []).length > 0 &&
 				!values.tax_withholding_category
 			) {
 				frappe.msgprint(

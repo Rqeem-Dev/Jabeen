@@ -96,7 +96,37 @@ def extend_purchase_receipt_dashboard(data):
 
 
 def extend_purchase_invoice_dashboard(data):
-	return _add_service_request_links_to_purchasing_doc(data, include_material_request=True)
+	data = _add_service_request_links_to_purchasing_doc(data, include_material_request=True)
+	internal_links = dict(data.get("internal_links") or {})
+	internal_links["Contract"] = "custom_contract"
+	data["internal_links"] = internal_links
+	transactions = list(data.get("transactions") or [])
+	transactions.append({"label": _("Contract"), "items": ["Contract"]})
+	data["transactions"] = transactions
+	return data
+
+
+def extend_contract_dashboard(data):
+	data = data or {}
+	non_standard = dict(data.get("non_standard_fieldnames") or {})
+	non_standard["Purchase Invoice"] = "custom_contract"
+	data["non_standard_fieldnames"] = non_standard
+
+	internal_links = dict(data.get("internal_links") or {})
+	internal_links["Supplier Quotation"] = "custom_supplier_quotation"
+	internal_links["Material Request"] = "custom_purchase_request"
+	data["internal_links"] = internal_links
+
+	transactions = list(data.get("transactions") or [])
+	transactions.append({"label": _("Billing"), "items": ["Purchase Invoice"]})
+	transactions.append(
+		{
+			"label": _("Procurement"),
+			"items": ["Supplier Quotation", "Material Request"],
+		}
+	)
+	data["transactions"] = transactions
+	return data
 
 
 def _add_service_request_links_to_purchasing_doc(data, include_material_request: bool = False):

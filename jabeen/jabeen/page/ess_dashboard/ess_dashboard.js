@@ -6,7 +6,7 @@ frappe.pages["ess-dashboard"].on_page_load = function (wrapper) {
 	});
 
 	page.main.html(
-		'<div class="ess-page"><div class="text-muted p-4">' + __("Loading...") + "</div></div>",
+		'<div class="ess-page"><div class="text-muted p-4">' + __("Loading...") + "</div></div>"
 	);
 	page._ess_container = page.main.find(".ess-page");
 	page._ess_req_tab = "my";
@@ -113,6 +113,18 @@ function get_card_definitions(data, page) {
 			secondary_label: __("View"),
 			secondary_action: () => frappe.set_route("List", "Sport Club Subscription", empFilter),
 		},
+		education_expense: {
+			id: "education_expense",
+			title: __("Education"),
+			subtitle: __("Expense"),
+			icon: "book",
+			badge: counts.education_expense ? `${counts.education_expense}` : "",
+			primary_label: __("New"),
+			primary_icon: "plus",
+			primary_action: () => frappe.new_doc("Education Expense", empFilter),
+			secondary_label: __("View"),
+			secondary_action: () => frappe.set_route("List", "Education Expense", empFilter),
+		},
 		business_trip: {
 			id: "business_trip",
 			title: __("Business Trip"),
@@ -155,7 +167,7 @@ function render_ess_dashboard(page, data) {
 		? __("Last {0}: {1}", [
 				lastLog.log_type === "IN" ? __("In") : __("Out"),
 				frappe.datetime.str_to_user(lastLog.time),
-			])
+		  ])
 		: __("No check-in recorded yet");
 
 	const empMeta = [emp?.designation, emp?.department].filter(Boolean).join(" · ");
@@ -164,14 +176,18 @@ function render_ess_dashboard(page, data) {
 		<div class="ess-hero-card">
 			<div class="ess-hero-left">
 				<h2 class="ess-greeting">${__("Hey, {0}", [frappe.utils.escape_html(firstName)])}</h2>
-				<div class="ess-submeta">${lastText}${empMeta ? ` &middot; ${frappe.utils.escape_html(empMeta)}` : ""}</div>
+				<div class="ess-submeta">${lastText}${
+		empMeta ? ` &middot; ${frappe.utils.escape_html(empMeta)}` : ""
+	}</div>
 			</div>
 			<div class="ess-hero-right">
 				<div class="ess-clock-box">
 					<div class="ess-live-clock" id="ess-live-clock">--:--:--</div>
 					<div class="ess-live-date" id="ess-live-date"></div>
 				</div>
-				<button type="button" class="btn ${isOut ? "btn-danger" : "btn-primary"} ess-checkin-btn" id="ess-hero-checkin-btn">
+				<button type="button" class="btn ${
+					isOut ? "btn-danger" : "btn-primary"
+				} ess-checkin-btn" id="ess-hero-checkin-btn">
 					${frappe.utils.icon(isOut ? "log-out" : "log-in", "sm")}
 					<span>${isOut ? __("Check Out") : __("Check In")}</span>
 				</button>
@@ -186,7 +202,9 @@ function render_ess_dashboard(page, data) {
 		const card = defs[key];
 		if (!card) return;
 		const badgeHtml = card.badge
-			? `<span class="indicator-pill blue" style="margin-left: 4px;">${frappe.utils.escape_html(card.badge)}</span>`
+			? `<span class="indicator-pill blue" style="margin-left: 4px;">${frappe.utils.escape_html(
+					card.badge
+			  )}</span>`
 			: "";
 		const secondaryBtn = card.secondary_label
 			? `<button type="button" class="btn btn-xs btn-default ess-btn-secondary" data-card="${card.id}">${card.secondary_label}</button>`
@@ -223,7 +241,9 @@ function render_ess_dashboard(page, data) {
 			<div class="ess-panel">
 				<div class="ess-panel-head">
 					<h3 class="ess-panel-title">${__("Recent Check-Ins")}</h3>
-					<button type="button" class="btn btn-xs btn-default" id="ess-view-all-checkins">${__("View All")}</button>
+					<button type="button" class="btn btn-xs btn-default" id="ess-view-all-checkins">${__(
+						"View All"
+					)}</button>
 				</div>
 				<div id="ess-checkins-list">${build_checkins_html(data.recent_checkins || [])}</div>
 			</div>
@@ -231,8 +251,12 @@ function render_ess_dashboard(page, data) {
 				<div class="ess-panel-head">
 					<h3 class="ess-panel-title">${__("Requests")}</h3>
 					<div class="ess-segmented">
-						<button type="button" class="ess-seg-btn ${page._ess_req_tab === "my" ? "active" : ""}" data-tab="my">${__("My Requests")}</button>
-						<button type="button" class="ess-seg-btn ${page._ess_req_tab === "team" ? "active" : ""}" data-tab="team">
+						<button type="button" class="ess-seg-btn ${
+							page._ess_req_tab === "my" ? "active" : ""
+						}" data-tab="my">${__("My Requests")}</button>
+						<button type="button" class="ess-seg-btn ${
+							page._ess_req_tab === "team" ? "active" : ""
+						}" data-tab="team">
 							${__("Team Requests")}${teamCount ? ` (${teamCount})` : ""}
 						</button>
 					</div>
@@ -246,7 +270,9 @@ function render_ess_dashboard(page, data) {
 		${heroHtml}
 		<div class="ess-section-header">
 			<h3 class="ess-section-title">${__("Quick Access")}</h3>
-			<button type="button" class="btn btn-xs btn-default" id="ess-reset-order-btn">${__("Reset Order")}</button>
+			<button type="button" class="btn btn-xs btn-default" id="ess-reset-order-btn">${__(
+				"Reset Order"
+			)}</button>
 		</div>
 		<div class="ess-cards-grid" id="ess-cards-grid">${cardsHtml}</div>
 		${detailsHtml}
@@ -303,7 +329,9 @@ function build_checkins_html(checkins) {
 			return `
 				<div class="ess-feed-row" data-name="${frappe.utils.escape_html(c.name)}">
 					<div>
-						<div class="font-weight-bold" style="font-size: 0.88rem;">${frappe.datetime.str_to_user(c.time)}</div>
+						<div class="font-weight-bold" style="font-size: 0.88rem;">${frappe.datetime.str_to_user(
+							c.time
+						)}</div>
 						<div class="text-muted small">${frappe.utils.escape_html(c.shift || __("Standard"))}</div>
 					</div>
 					<span class="indicator-pill ${pill}">${frappe.utils.escape_html(c.log_type)}</span>
@@ -324,19 +352,31 @@ function build_requests_html(tab, data) {
 		.map((req) => {
 			const sub =
 				tab === "team"
-					? `${frappe.utils.escape_html(req.employee_name || "")} &middot; ${frappe.utils.escape_html(req.name)}`
-					: `${frappe.utils.escape_html(req.name)}${req.ref_date ? ` &middot; ${frappe.datetime.str_to_user(req.ref_date)}` : ""}`;
+					? `${frappe.utils.escape_html(
+							req.employee_name || ""
+					  )} &middot; ${frappe.utils.escape_html(req.name)}`
+					: `${frappe.utils.escape_html(req.name)}${
+							req.ref_date
+								? ` &middot; ${frappe.datetime.str_to_user(req.ref_date)}`
+								: ""
+					  }`;
 			const pillColor = /approve|cleared|submitted/i.test(req.status)
 				? "green"
 				: /reject|cancel/i.test(req.status)
-					? "red"
-					: "orange";
+				? "red"
+				: "orange";
 			const actionBtn =
 				tab === "team"
-					? `<button type="button" class="btn btn-xs btn-default ess-team-actions-btn" data-doctype="${frappe.utils.escape_html(req.doctype)}" data-name="${frappe.utils.escape_html(req.name)}">${__("Actions")}</button>`
+					? `<button type="button" class="btn btn-xs btn-default ess-team-actions-btn" data-doctype="${frappe.utils.escape_html(
+							req.doctype
+					  )}" data-name="${frappe.utils.escape_html(req.name)}">${__(
+							"Actions"
+					  )}</button>`
 					: "";
 			return `
-				<div class="ess-feed-row" data-tab="${tab}" data-doctype="${frappe.utils.escape_html(req.doctype)}" data-name="${frappe.utils.escape_html(req.name)}">
+				<div class="ess-feed-row" data-tab="${tab}" data-doctype="${frappe.utils.escape_html(
+				req.doctype
+			)}" data-name="${frappe.utils.escape_html(req.name)}">
 					<div>
 						<div class="font-weight-bold" style="font-size: 0.88rem;">${__(req.doctype)}</div>
 						<div class="text-muted small">${sub}</div>
@@ -383,8 +423,10 @@ function open_team_approval_modal(doctype, name, page) {
 					(row) => `
 					<div class="d-flex justify-content-between py-2" style="border-bottom: 1px solid var(--border-color, #f1f5f9);">
 						<span class="text-muted small">${frappe.utils.escape_html(row.label)}</span>
-						<strong style="font-size: 0.88rem; text-align: right;">${frappe.utils.escape_html(row.value)}</strong>
-					</div>`,
+						<strong style="font-size: 0.88rem; text-align: right;">${frappe.utils.escape_html(
+							row.value
+						)}</strong>
+					</div>`
 				)
 				.join("");
 
@@ -392,16 +434,22 @@ function open_team_approval_modal(doctype, name, page) {
 				.map((a) => {
 					const isReject = /reject/i.test(a.action);
 					const cls = isReject ? "btn-danger" : "btn-primary";
-					return `<button type="button" class="btn btn-sm ${cls} ess-wf-action-btn" data-action="${frappe.utils.escape_html(a.action)}">${__(a.action)}</button>`;
+					return `<button type="button" class="btn btn-sm ${cls} ess-wf-action-btn" data-action="${frappe.utils.escape_html(
+						a.action
+					)}">${__(a.action)}</button>`;
 				})
 				.join("");
 
 			const bodyHtml = `
 				<div>
-					<div class="mb-2"><span class="indicator-pill orange">${frappe.utils.escape_html(info.status)}</span></div>
+					<div class="mb-2"><span class="indicator-pill orange">${frappe.utils.escape_html(
+						info.status
+					)}</span></div>
 					${rowsHtml}
 					<div class="d-flex flex-wrap justify-content-between align-items-center mt-3" style="gap: 8px;">
-						<button type="button" class="btn btn-sm btn-default" id="ess-open-full-form">${__("Open Full Form")}</button>
+						<button type="button" class="btn btn-sm btn-default" id="ess-open-full-form">${__(
+							"Open Full Form"
+						)}</button>
 						<div class="d-flex" style="gap: 8px;">${actionsHtml}</div>
 					</div>
 				</div>
@@ -448,7 +496,7 @@ function start_live_clock($container, page) {
 				hour: "2-digit",
 				minute: "2-digit",
 				second: "2-digit",
-			}),
+			})
 		);
 		$container.find("#ess-live-date").text(
 			now.toLocaleDateString([], {
@@ -456,7 +504,7 @@ function start_live_clock($container, page) {
 				day: "2-digit",
 				month: "short",
 				year: "numeric",
-			}),
+			})
 		);
 	};
 	update();
@@ -473,7 +521,7 @@ function init_ess_sortable($container) {
 		ghostClass: "sortable-ghost",
 		onEnd() {
 			const newOrder = Array.from(grid.querySelectorAll(".ess-module-card")).map((el) =>
-				el.getAttribute("data-card-id"),
+				el.getAttribute("data-card-id")
 			);
 			frappe.call({
 				method: "jabeen.api.ess.save_ess_card_order",
@@ -511,7 +559,7 @@ function handle_ess_checkin(data, page) {
 				pos.coords.latitude,
 				pos.coords.longitude,
 				actionLabel,
-				page,
+				page
 			);
 		},
 		(err) => {
@@ -520,19 +568,21 @@ function handle_ess_checkin(data, page) {
 				title: __("Location Required"),
 				message: __(
 					"Unable to fetch your location: {0}. Please enable GPS/Location permission.",
-					[err.message],
+					[err.message]
 				),
 				indicator: "red",
 			});
 		},
-		{ enableHighAccuracy: true, timeout: 15000 },
+		{ enableHighAccuracy: true, timeout: 15000 }
 	);
 }
 
 function confirm_and_submit_checkin(logType, lat, lng, actionLabel, page) {
 	const mapHtml =
 		lat !== null && lng !== null
-			? `<div class="mb-2 text-muted small">${__("Coordinates")}: ${lat.toFixed(5)}, ${lng.toFixed(5)}</div>
+			? `<div class="mb-2 text-muted small">${__("Coordinates")}: ${lat.toFixed(
+					5
+			  )}, ${lng.toFixed(5)}</div>
 			   <iframe width="100%" height="180" style="border:0; border-radius: 8px;" src="https://maps.google.com/maps?q=${lat},${lng}&z=15&output=embed"></iframe>`
 			: `<div class="text-muted">${__("Ready to record {0} now?", [actionLabel])}</div>`;
 
@@ -581,17 +631,17 @@ function handle_ess_push_opt_in() {
 		if (hasRelay) {
 			frappe.confirm(
 				__(
-					"Browser alerts are enabled. Open HR PWA Push Settings to register this device for background lock-screen notifications?",
+					"Browser alerts are enabled. Open HR PWA Push Settings to register this device for background lock-screen notifications?"
 				),
 				() => {
 					window.open("/hrms/settings", "_blank");
-				},
+				}
 			);
 		} else {
 			frappe.msgprint({
 				title: __("Browser Alerts Enabled"),
 				message: __(
-					"For background mobile push notifications, enable Push Notification Relay in Push Notification Settings on an HTTPS site.",
+					"For background mobile push notifications, enable Push Notification Relay in Push Notification Settings on an HTTPS site."
 				),
 				indicator: "blue",
 			});

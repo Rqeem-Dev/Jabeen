@@ -1128,9 +1128,13 @@ class ProcurementHub {
 						)}">${__("Working Sheet")}</a>`
 					);
 				}
-				const attachment_html = chips.length
-					? `<div class="ph-attach-group">${chips.join("")}</div>`
-					: `<span class="text-muted">${__("None")}</span>`;
+				const attachment_html = `<div class="ph-attach-group">${chips.join(
+					""
+				)}<button type="button" class="btn btn-xs btn-default ph-add-attach-btn" data-doctype="Technical Evaluation" data-name="${esc(
+					te.name
+				)}" title="${__("Add Attachments")}" aria-label="${__(
+					"Add Attachments"
+				)}">${frappe.utils.icon("attachment", "xs")}</button></div>`;
 
 				const is_final =
 					te.docstatus === 1 ||
@@ -1359,6 +1363,11 @@ class ProcurementHub {
 			this.open_simple_te_assign_dialog(te_names, []);
 		});
 
+		$container.find(".ph-add-attach-btn").on("click", (e) => {
+			const $btn = $(e.currentTarget);
+			this.open_add_attachments_dialog($btn.data("doctype"), $btn.data("name"), pr_name);
+		});
+
 		$container.find(".ph-save-te-btn").on("click", () => {
 			const decisions = [];
 			const missing_just = [];
@@ -1388,7 +1397,23 @@ class ProcurementHub {
 				);
 				return;
 			}
-			this.open_te_submit_popup(pr_name, decisions);
+			frappe.confirm(__("Submit {0} Technical Evaluation(s)?", [decisions.length]), () => {
+				frappe.call({
+					method: "jabeen.api.procurement_dashboard.submit_technical_evaluation_batch",
+					args: {
+						purchase_request: pr_name,
+						decisions: JSON.stringify(decisions),
+					},
+					freeze: true,
+					callback: () => {
+						frappe.show_alert({
+							message: __("Technical Evaluation submitted"),
+							indicator: "green",
+						});
+						this.load_pr_details(pr_name);
+					},
+				});
+			});
 		});
 	}
 
@@ -1479,6 +1504,22 @@ class ProcurementHub {
 					)}">${__("Award")}</button>`;
 				}
 
+				const sq_chips = (sq.attachments || []).map(
+					(f, idx) =>
+						`<a class="ph-attach-chip" target="_blank" href="${esc(
+							f.file_url
+						)}" title="${esc(f.file_name || __("Attachment"))}">${esc(
+							f.file_name || `${__("Attachment")} ${idx + 1}`
+						)}</a>`
+				);
+				const sq_attach_html = `<div class="ph-attach-group">${sq_chips.join(
+					""
+				)}<button type="button" class="btn btn-xs btn-default ph-add-attach-btn" data-doctype="Supplier Quotation" data-name="${esc(
+					sq.name
+				)}" title="${__("Add Attachments")}" aria-label="${__(
+					"Add Attachments"
+				)}">${frappe.utils.icon("attachment", "xs")}</button></div>`;
+
 				return `
 				<tr data-sq="${esc(sq.name)}">
 					<td class="ph-te-id-col"><a class="ph-link" href="/desk/supplier-quotation/${encodeURIComponent(
@@ -1490,6 +1531,7 @@ class ProcurementHub {
 						${hl_badge}
 					</td>
 					<td>${priority_ctrl}</td>
+					<td>${sq_attach_html}</td>
 					<td class="ph-comm-status-col">${this.status_badge(sq.workflow_state)}</td>
 					<td class="text-right">
 						<div class="ph-pr-action-wrap">
@@ -1560,13 +1602,14 @@ class ProcurementHub {
 								<th class="ph-comm-supplier-col">${__("Supplier")}</th>
 								<th>${__("Net Value (Excl. VAT)")}</th>
 								<th>${__("Priority")}</th>
+								<th>${__("Attachments")}</th>
 								<th class="ph-comm-status-col">${__("Status")}</th>
 								<th class="text-right">${__("Action")}</th>
 							</tr>
 						</thead>
 						<tbody>${
 							body_html ||
-							`<tr><td colspan="6" class="text-center text-muted">${__(
+							`<tr><td colspan="7" class="text-center text-muted">${__(
 								"No Commercial Proposals match this filter."
 							)}</td></tr>`
 						}</tbody>
@@ -1630,6 +1673,11 @@ class ProcurementHub {
 			this.render_commercial_drilldown($container, details);
 		});
 
+		$container.find(".ph-add-attach-btn").on("click", (e) => {
+			const $btn = $(e.currentTarget);
+			this.open_add_attachments_dialog($btn.data("doctype"), $btn.data("name"), pr_name);
+		});
+
 		$container.find(".ph-save-comm-btn").on("click", () => {
 			const decisions = [];
 			Object.keys(this.state.comm_decisions).forEach((sq) => {
@@ -1647,6 +1695,11 @@ class ProcurementHub {
 				frappe.msgprint(
 					__("Please click Approve or Reject on at least one Commercial Proposal first.")
 				);
+				return;
+			}
+			const has_approval = decisions.some((d) => d.decision === "Approved");
+			if (has_approval) {
+				this.open_comm_submit_popup(pr_name, decisions);
 				return;
 			}
 			frappe.call({
@@ -1733,6 +1786,9 @@ class ProcurementHub {
 									  )}">${__("Create Purchase Order")}</button>
 									   <button class="btn btn-sm btn-default ph-create-bo-btn" data-sq="${esc(rec.name)}">${__(
 											"Create Blanket Order"
+									  )}</button>
+									   <button class="btn btn-sm btn-default ph-create-contract-btn" data-sq="${esc(rec.name)}">${__(
+											"Create Contract"
 									  )}</button>`
 									: ""
 							}
@@ -1845,6 +1901,13 @@ class ProcurementHub {
 		$container.find(".ph-create-bo-btn").on("click", (e) => {
 			frappe.model.open_mapped_doc({
 				method: "jabeen.services.procurement_manager.make_blanket_order",
+				source_name: $(e.currentTarget).data("sq"),
+			});
+		});
+
+		$container.find(".ph-create-contract-btn").on("click", (e) => {
+			frappe.model.open_mapped_doc({
+				method: "jabeen.services.procurement_manager.make_contract_from_sq",
 				source_name: $(e.currentTarget).data("sq"),
 			});
 		});
@@ -2135,6 +2198,57 @@ class ProcurementHub {
 			},
 		});
 		d.show();
+	}
+
+	open_comm_submit_popup(pr_name, decisions) {
+		const d = new frappe.ui.Dialog({
+			title: __("Commercial Committee Approval ({0})", [decisions.length]),
+			fields: [
+				{
+					fieldname: "approval_doc",
+					fieldtype: "Attach",
+					label: __("Commercial Committee Approval Document"),
+					reqd: 1,
+				},
+			],
+			primary_action_label: __("Submit"),
+			primary_action: (values) => {
+				frappe.call({
+					method: "jabeen.api.procurement_dashboard.submit_commercial_evaluation_batch",
+					args: {
+						purchase_request: pr_name,
+						decisions: JSON.stringify(decisions),
+						approval_doc: values.approval_doc,
+					},
+					freeze: true,
+					callback: () => {
+						d.hide();
+						frappe.show_alert({
+							message: __("Commercial Proposals updated"),
+							indicator: "green",
+						});
+						this.load_pr_details(pr_name);
+					},
+				});
+			},
+		});
+		d.show();
+	}
+
+	open_add_attachments_dialog(doctype, docname, pr_name) {
+		new frappe.ui.FileUploader({
+			doctype,
+			docname,
+			folder: "Home/Attachments",
+			allow_multiple: true,
+			on_success: () => {
+				frappe.show_alert({
+					message: __("Attachment added to {0}", [docname]),
+					indicator: "green",
+				});
+				this.load_pr_details(pr_name);
+			},
+		});
 	}
 
 	open_te_submit_popup(pr_name, decisions) {

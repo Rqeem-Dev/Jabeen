@@ -435,14 +435,24 @@ def get_supplier_portal_data() -> dict:
 	purchase_orders = frappe.get_all(
 		"Purchase Order",
 		filters={"supplier": supplier_name, "docstatus": 1},
-		fields=["name", "company", "transaction_date", "schedule_date", "grand_total", "currency", "status"],
+		fields=[
+			"name",
+			"company",
+			"transaction_date",
+			"schedule_date",
+			"grand_total",
+			"currency",
+			"status",
+			"per_billed",
+			"docstatus",
+		],
 		order_by="transaction_date desc",
 		limit=50,
 	)
 
 	purchase_invoices = frappe.get_all(
 		"Purchase Invoice",
-		filters={"supplier": supplier_name, "docstatus": 1},
+		filters={"supplier": supplier_name, "docstatus": ["<", 2]},
 		fields=[
 			"name",
 			"company",
@@ -488,6 +498,7 @@ def get_supplier_portal_data() -> dict:
 		"supplier": {
 			"name": supplier_doc.name,
 			"supplier_name": supplier_doc.supplier_name,
+			"custom_supplier_name_ar": supplier_doc.get("custom_supplier_name_ar") or "",
 			"supplier_group": supplier_doc.supplier_group,
 			"supplier_status": supplier_status,
 			"country": supplier_doc.country,
@@ -757,6 +768,7 @@ def _notify_procurement_onboarding_submission(supplier_doc) -> None:
 def update_supplier_onboarding(
 	tax_id: str | None = None,
 	cr_no: str | None = None,
+	custom_supplier_name_ar: str | None = None,
 	country: str | None = None,
 	tax_withholding_category: str | None = None,
 	website: str | None = None,
@@ -813,6 +825,8 @@ def update_supplier_onboarding(
 			supplier_doc.tax_id = tax_id.strip()
 		if cr_fieldname and cr_no is not None:
 			supplier_doc.set(cr_fieldname, cr_no.strip())
+		if custom_supplier_name_ar is not None and supplier_doc.meta.has_field("custom_supplier_name_ar"):
+			supplier_doc.custom_supplier_name_ar = custom_supplier_name_ar.strip()
 		if country:
 			supplier_doc.country = country
 		if tax_withholding_category is not None:
@@ -1215,3 +1229,55 @@ def get_purchase_order_details(name: str) -> dict:
 			for row in po.items
 		],
 	}
+
+
+@frappe.whitelist()
+def create_purchase_invoice_from_po(
+	purchase_order: str,
+	bill_no: str,
+	bill_date: str,
+	attachments=None,
+) -> dict:
+	"""Create a Draft Purchase Invoice from a Purchase Order for the portal Supplier with multiple attachments."""
+	supplier_name = _get_portal_supplier()
+	if not (bill_no or "").strip():
+		frappe.throw(_("Supplier Invoice No is mandatory."))
+	if not (bill_date or "").strip():
+		frappe.throw(_("Supplier Invoice Date is mandatory."))
+
+	po = frappe.get_doc("Purchase Order", purchase_order)
+	if po.supplier != supplier_name:
+		frappe.throw(_("Not permitted to create invoice for Purchase Order {0}.").format(purchase_order))
+	if po.docstatus != 1:
+		frappe.throw(_("Purchase Order {0} is not submitted.").format(purchase_order))
+	if flt(po.per_billed) >= 100 or po.status in ("Closed", "Cancelled", "Completed"):
+		frappe.throw(_("Purchase Order {0} is already billed or closed.").format(purchase_order))
+
+	if isinstance(attachments, str):
+		attachments = json.loads(attachments)
+	file_urls = [u.strip() for u in (attachments or []) if isinstance(u, str) and u.strip()]
+
+	from erpnext.buying.doctype.purchase_order.purchase_order import make_purchase_invoice
+
+	prev_user = frappe.session.user
+	try:
+		frappe.set_user("Administrator")
+		pi = make_purchase_invoice(purchase_order)
+		pi.bill_no = bill_no.strip()
+		pi.bill_date = bill_date.strip()
+		pi.flags.ignore_permissions = True
+		pi.insert(ignore_permissions=True)
+
+		for f_url in file_urls:
+			file_name = frappe.db.get_value("File", {"file_url": f_url}, "name")
+			if file_name:
+				frappe.db.set_value(
+					"File",
+					file_name,
+					{"attached_to_doctype": "Purchase Invoice", "attached_to_name": pi.name},
+					update_modified=False,
+				)
+	finally:
+		frappe.set_user(prev_user)
+
+	return {"name": pi.name, "grand_total": flt(pi.grand_total)}

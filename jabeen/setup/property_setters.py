@@ -286,6 +286,23 @@ APP_OWNED_PROPERTY_SETTERS: list[dict] = [
 		"module": "Jabeen",
 	},
 	{
+		"doc_type": "Supplier",
+		"doctype_or_field": "DocType",
+		"property": "search_fields",
+		"value": "supplier_group,custom_supplier_name_ar",
+		"property_type": "Data",
+		"module": "Jabeen",
+	},
+	{
+		"doc_type": "Purchase Invoice",
+		"doctype_or_field": "DocField",
+		"field_name": "apply_tds",
+		"property": "read_only",
+		"value": "1",
+		"property_type": "Check",
+		"module": "Jabeen",
+	},
+	{
 		"doc_type": "Request for Quotation",
 		"doctype_or_field": "DocField",
 		"field_name": "status",

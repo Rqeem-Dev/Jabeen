@@ -27,7 +27,10 @@ doctype_js = {
 	"Supplier Quotation": "public/js/supplier_quotation.js",
 	"Technical Evaluation": "public/js/technical_evaluation.js",
 	"Supplier": "public/js/supplier.js",
-	"Purchase Order": "public/js/purchase_order.js",
+	"Purchase Order": ["public/js/purchase_order.js", "public/js/finance_review_reason.js"],
+	"Purchase Receipt": "public/js/finance_review_reason.js",
+	"Purchase Invoice": "public/js/finance_review_reason.js",
+	"Contract": "public/js/contract.js",
 	"Employee Advance": "public/js/employee_advance.js",
 }
 
@@ -164,6 +167,9 @@ doc_events = {
 		"on_submit": "jabeen.services.payroll_utils.sync_sport_club_installments_from_salary_slip",
 		"on_cancel": "jabeen.services.payroll_utils.sync_sport_club_installments_from_salary_slip",
 	},
+	"Payment Entry": {
+		"before_submit": "jabeen.services.procurement_manager.validate_payment_entry_attachment",
+	},
 }
 
 # Scheduled Tasks
@@ -185,6 +191,7 @@ override_doctype_dashboards = {
 	"Purchase Order": "jabeen.overrides.dashboards.extend_purchase_order_dashboard",
 	"Purchase Receipt": "jabeen.overrides.dashboards.extend_purchase_receipt_dashboard",
 	"Purchase Invoice": "jabeen.overrides.dashboards.extend_purchase_invoice_dashboard",
+	"Contract": "jabeen.overrides.dashboards.extend_contract_dashboard",
 	"Overtime Request": "jabeen.overrides.hr_dashboards.extend_overtime_request_dashboard",
 	"Business Trip": "jabeen.overrides.hr_dashboards.extend_business_trip_dashboard",
 	"Expense Claim": "jabeen.overrides.hr_dashboards.extend_expense_claim_dashboard",
@@ -198,5 +205,9 @@ website_route_rules = [
 ]
 
 get_website_user_home_page = "jabeen.api.supplier_portal.get_supplier_home_page"
+
+override_whitelisted_methods = {
+	"frappe.desk.query_report.run": "jabeen.overrides.general_ledger.run_query_report",
+}
 
 ignore_links_on_delete = ["Technical Evaluation"]
