@@ -193,7 +193,7 @@ def _upsert_custom_field(doctype: str, field_def: dict):
 
 	if existing_name:
 		doc = frappe.get_doc("Custom Field", existing_name)
-		if doc.module != APP_MODULE:
+		if doc.module and doc.module != APP_MODULE:
 			frappe.throw(
 				_(
 					"Custom Field {0}.{1} already exists and belongs to module {2}. "
@@ -229,7 +229,7 @@ def _upsert_property_setter(ps_def: dict):
 
 	if existing_name:
 		doc = frappe.get_doc("Property Setter", existing_name)
-		if doc.module != APP_MODULE:
+		if doc.module and doc.module != APP_MODULE:
 			frappe.throw(
 				_(
 					"Property Setter {0} already exists and belongs to module {1}. "
