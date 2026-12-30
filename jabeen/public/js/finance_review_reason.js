@@ -28,13 +28,17 @@
 								comment_email: frappe.session.user,
 								comment_by: frappe.session.user_fullname,
 							})
-							.then(() => resolve())
+							.then(() => {
+								frappe.dom.freeze();
+								resolve();
+							})
 							.catch(() => reject());
 					},
 				});
 				d.onhide = () => {
 					if (!resolved) reject();
 				};
+				frappe.dom.unfreeze();
 				d.show();
 			});
 		},

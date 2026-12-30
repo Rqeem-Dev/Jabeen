@@ -478,22 +478,69 @@ def get_supplier_portal_data() -> dict:
 	for po in purchase_orders:
 		po["items"] = po_items_map.get(po.name, [])
 
+	pi_fields = [
+		"name",
+		"company",
+		"posting_date",
+		"due_date",
+		"bill_no",
+		"bill_date",
+		"grand_total",
+		"outstanding_amount",
+		"currency",
+		"status",
+		"docstatus",
+	]
+	pi_meta = frappe.get_meta("Purchase Invoice")
+	if pi_meta.has_field("workflow_state"):
+		pi_fields.append("workflow_state")
+	if pi_meta.has_field("custom_attach"):
+		pi_fields.append("custom_attach")
+
 	purchase_invoices = frappe.get_all(
 		"Purchase Invoice",
 		filters={"supplier": supplier_name, "docstatus": ["<", 2]},
-		fields=[
-			"name",
-			"company",
-			"posting_date",
-			"due_date",
-			"grand_total",
-			"outstanding_amount",
-			"currency",
-			"status",
-		],
+		fields=pi_fields,
 		order_by="posting_date desc",
 		limit=50,
 	)
+	pi_names = [inv.name for inv in purchase_invoices]
+	pi_items_map: dict[str, list[dict]] = {}
+	if pi_names:
+		for row in frappe.get_all(
+			"Purchase Invoice Item",
+			filters={"parent": ["in", pi_names], "parenttype": "Purchase Invoice"},
+			fields=[
+				"name",
+				"parent",
+				"po_detail",
+				"purchase_order",
+				"item_code",
+				"item_name",
+				"qty",
+				"rate",
+				"uom",
+				"amount",
+			],
+			order_by="idx asc",
+		):
+			pi_items_map.setdefault(row.parent, []).append(
+				{
+					"pi_detail": row.name,
+					"po_detail": row.po_detail or "",
+					"purchase_order": row.purchase_order or "",
+					"item_code": row.item_code,
+					"item_name": row.item_name or row.item_code,
+					"qty": flt(row.qty),
+					"remaining_qty": flt(row.qty),
+					"rate": flt(row.rate),
+					"uom": row.uom or "",
+					"amount": flt(row.amount, 2),
+				}
+			)
+	for inv in purchase_invoices:
+		inv["items"] = pi_items_map.get(inv.name, [])
+		inv["workflow_state"] = inv.get("workflow_state") or ("Submitted" if inv.docstatus == 1 else "Draft")
 
 	supplier_status = (
 		"Disabled" if cint(supplier_doc.disabled) else ("On Hold" if cint(supplier_doc.on_hold) else "Active")
@@ -1335,10 +1382,102 @@ def create_purchase_invoice_from_po(
 
 		pi.bill_no = bill_no.strip()
 		pi.bill_date = bill_date.strip()
+		pi.docstatus = 0
+		if pi.meta.has_field("workflow_state"):
+			pi.workflow_state = "Draft"
 		if pi.meta.has_field("custom_attach"):
 			pi.custom_attach = file_urls[0]
 		pi.flags.ignore_permissions = True
 		pi.insert(ignore_permissions=True)
+
+		for f_url in file_urls:
+			file_name = frappe.db.get_value("File", {"file_url": f_url}, "name")
+			if file_name:
+				frappe.db.set_value(
+					"File",
+					file_name,
+					{"attached_to_doctype": "Purchase Invoice", "attached_to_name": pi.name},
+					update_modified=False,
+				)
+	finally:
+		frappe.set_user(prev_user)
+
+	return {"name": pi.name, "grand_total": flt(pi.grand_total)}
+
+
+@frappe.whitelist()
+def update_purchase_invoice_from_portal(
+	purchase_invoice: str,
+	bill_no: str,
+	bill_date: str,
+	items=None,
+	attachments=None,
+) -> dict:
+	"""Update a portal-created Purchase Invoice only while docstatus == 0 and workflow_state == 'Draft'."""
+	supplier_name = _get_portal_supplier()
+	if not (bill_no or "").strip():
+		frappe.throw(_("Supplier Invoice No is mandatory."))
+	if not (bill_date or "").strip():
+		frappe.throw(_("Supplier Invoice Date is mandatory."))
+
+	pi = frappe.get_doc("Purchase Invoice", purchase_invoice)
+	if pi.supplier != supplier_name:
+		frappe.throw(_("Not permitted to edit Purchase Invoice {0}.").format(purchase_invoice))
+	wf_state = (pi.get("workflow_state") or "Draft").strip()
+	if pi.docstatus != 0 or wf_state != "Draft":
+		frappe.throw(
+			_("Purchase Invoice {0} is in '{1}' stage and cannot be modified.").format(
+				purchase_invoice, wf_state
+			)
+		)
+
+	if isinstance(attachments, str):
+		attachments = json.loads(attachments)
+	file_urls = [u.strip() for u in (attachments or []) if isinstance(u, str) and u.strip()]
+
+	if isinstance(items, str):
+		items = json.loads(items)
+
+	prev_user = frappe.session.user
+	try:
+		frappe.set_user("Administrator")
+		if items is not None:
+			qty_by_key: dict[str, float] = {}
+			for entry in items or []:
+				key = (entry.get("pi_detail") or entry.get("po_detail") or "").strip()
+				qty = flt(entry.get("qty"))
+				if key and qty > 0:
+					qty_by_key[key] = qty
+			if not qty_by_key:
+				frappe.throw(_("Please keep at least one item with a positive quantity."))
+
+			kept = []
+			for row in pi.items or []:
+				key = row.name if row.name in qty_by_key else row.po_detail
+				if key in qty_by_key:
+					new_qty = qty_by_key[key]
+					if row.po_detail:
+						po_qty = flt(frappe.db.get_value("Purchase Order Item", row.po_detail, "qty"))
+						if po_qty and new_qty > po_qty + 1e-6:
+							frappe.throw(
+								_("Quantity for {0} cannot exceed PO quantity ({1}).").format(
+									row.item_code, po_qty
+								)
+							)
+					row.qty = new_qty
+					row.amount = flt(row.qty * flt(row.rate), 2)
+					kept.append(row)
+			if not kept:
+				frappe.throw(_("No valid items selected."))
+			pi.set("items", kept)
+			pi.run_method("calculate_taxes_and_totals")
+
+		pi.bill_no = bill_no.strip()
+		pi.bill_date = bill_date.strip()
+		if file_urls and pi.meta.has_field("custom_attach"):
+			pi.custom_attach = file_urls[0]
+		pi.flags.ignore_permissions = True
+		pi.save(ignore_permissions=True)
 
 		for f_url in file_urls:
 			file_name = frappe.db.get_value("File", {"file_url": f_url}, "name")

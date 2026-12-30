@@ -584,6 +584,9 @@ frappe.ready(() => {
 		root.querySelectorAll("[data-create-po-invoice]").forEach((btn) => {
 			btn.onclick = () => openCreatePoInvoiceModal(btn.dataset.createPoInvoice);
 		});
+		root.querySelectorAll("[data-edit-po-invoice]").forEach((btn) => {
+			btn.onclick = () => openCreatePoInvoiceModal(null, btn.dataset.editPoInvoice);
+		});
 	}
 
 	function renderTabContent() {
@@ -687,19 +690,33 @@ frappe.ready(() => {
 			invoices: {
 				rows: d.purchase_invoices || [],
 				emptyMsg: __("No Purchase Invoices yet."),
-				getStatus: (inv) => inv.status || "Draft",
-				getSearchText: (inv) => `${inv.name} ${inv.status || ""}`,
+				getStatus: (inv) => inv.workflow_state || inv.status || "Draft",
+				getSearchText: (inv) =>
+					`${inv.name} ${inv.workflow_state || ""} ${inv.status || ""}`,
 				headers: `<tr><th>${__("Invoice")}</th><th>${__("Date")}</th><th>${__(
 					"Due Date"
-				)}</th><th>${__("Total")}</th><th>${__("Status")}</th></tr>`,
-				renderRow: (inv) => `
+				)}</th><th>${__("Total")}</th><th>${__("Status")}</th><th></th></tr>`,
+				renderRow: (inv) => {
+					const wf = inv.workflow_state || (inv.docstatus === 1 ? "Submitted" : "Draft");
+					const canEdit = inv.docstatus === 0 && wf === "Draft";
+					return `
 					<tr>
 						<td><strong>${frappe.utils.escape_html(inv.name)}</strong></td>
 						<td>${frappe.utils.escape_html(inv.posting_date || "")}</td>
 						<td>${frappe.utils.escape_html(inv.due_date || "-")}</td>
 						<td>${frappe.utils.escape_html(inv.currency || "")} ${flt(inv.grand_total).toFixed(2)}</td>
-						<td>${statusBadge(inv.status)}</td>
-					</tr>`,
+						<td>${statusBadge(wf)}</td>
+						<td class="text-right">
+							${
+								canEdit
+									? `<button class="sp-btn" data-edit-po-invoice="${frappe.utils.escape_html(
+											inv.name
+									  )}">${__("Edit")}</button>`
+									: ""
+							}
+						</td>
+					</tr>`;
+				},
 			},
 		};
 
@@ -1121,42 +1138,59 @@ frappe.ready(() => {
 		});
 	}
 
-	function openCreatePoInvoiceModal(poName) {
-		const poObj = ((state.data && state.data.purchase_orders) || []).find(
-			(p) => p.name === poName
-		);
-		const poCurrency = (poObj && poObj.currency) || "SAR";
-		let invItems = ((poObj && poObj.items) || []).map((r) => ({ ...r }));
-		const uploadedUrls = [];
+	function openCreatePoInvoiceModal(poName, editInvName = null) {
+		const isEdit = Boolean(editInvName);
+		const invObj = isEdit
+			? ((state.data && state.data.purchase_invoices) || []).find(
+					(x) => x.name === editInvName
+			  )
+			: null;
+		const poObj = !isEdit
+			? ((state.data && state.data.purchase_orders) || []).find((p) => p.name === poName)
+			: null;
+		const currency = (invObj && invObj.currency) || (poObj && poObj.currency) || "SAR";
+		let invItems = ((invObj && invObj.items) || (poObj && poObj.items) || []).map((r) => ({
+			...r,
+		}));
+
 		const d = new frappe.ui.Dialog({
-			title: __("Create Purchase Invoice — {0}", [poName]),
+			title: isEdit
+				? __("Edit Purchase Invoice — {0}", [editInvName])
+				: __("Create Purchase Invoice — {0}", [poName]),
 			size: "large",
 			fields: [
 				{
 					fieldname: "bill_no",
 					fieldtype: "Data",
 					label: __("Supplier Invoice No"),
+					default: (invObj && invObj.bill_no) || "",
 					reqd: 1,
 				},
+				{ fieldname: "cb_inv_1", fieldtype: "Column Break" },
 				{
 					fieldname: "bill_date",
 					fieldtype: "Date",
 					label: __("Supplier Invoice Date"),
-					default: frappe.datetime.get_today(),
+					default: (invObj && invObj.bill_date) || frappe.datetime.get_today(),
 					reqd: 1,
 				},
+				{ fieldname: "sb_inv_items", fieldtype: "Section Break" },
 				{
 					fieldname: "items_html",
 					fieldtype: "HTML",
-					label: __("Purchase Order Items"),
 				},
+				{ fieldname: "sb_inv_att", fieldtype: "Section Break" },
 				{
-					fieldname: "attachments_html",
-					fieldtype: "HTML",
-					label: __("Attachments"),
+					fieldname: "invoice_pdf",
+					fieldtype: "Attach",
+					label: __("Purchase Invoice PDF"),
+					default: (invObj && invObj.custom_attach) || "",
+					reqd: 1,
 				},
 			],
-			primary_action_label: __("Create Purchase Invoice"),
+			primary_action_label: isEdit
+				? __("Save Purchase Invoice")
+				: __("Create Purchase Invoice"),
 			primary_action(values) {
 				if (!invItems.length) {
 					frappe.msgprint(__("Please keep at least one item to invoice."));
@@ -1166,30 +1200,50 @@ frappe.ready(() => {
 					frappe.msgprint(__("All item quantities must be greater than 0."));
 					return;
 				}
-				if (!uploadedUrls.length) {
+				if (!values.invoice_pdf) {
 					frappe.msgprint(__("Please attach the Purchase Invoice PDF."));
 					return;
 				}
+				const method = isEdit
+					? "jabeen.api.supplier_portal.update_purchase_invoice_from_portal"
+					: "jabeen.api.supplier_portal.create_purchase_invoice_from_po";
+				const args = isEdit
+					? {
+							purchase_invoice: editInvName,
+							bill_no: values.bill_no,
+							bill_date: values.bill_date,
+							items: JSON.stringify(
+								invItems.map((r) => ({
+									pi_detail: r.pi_detail,
+									po_detail: r.po_detail,
+									qty: Number(r.qty),
+								}))
+							),
+							attachments: [values.invoice_pdf],
+					  }
+					: {
+							purchase_order: poName,
+							bill_no: values.bill_no,
+							bill_date: values.bill_date,
+							items: JSON.stringify(
+								invItems.map((r) => ({
+									po_detail: r.po_detail,
+									qty: Number(r.qty),
+								}))
+							),
+							attachments: [values.invoice_pdf],
+					  };
 				frappe.call({
-					method: "jabeen.api.supplier_portal.create_purchase_invoice_from_po",
-					args: {
-						purchase_order: poName,
-						bill_no: values.bill_no,
-						bill_date: values.bill_date,
-						items: JSON.stringify(
-							invItems.map((r) => ({
-								po_detail: r.po_detail,
-								qty: Number(r.qty),
-							}))
-						),
-						attachments: uploadedUrls,
-					},
+					method,
+					args,
 					freeze: true,
 					callback(res) {
 						if (res.exc || !res.message) return;
 						d.hide();
 						frappe.show_alert({
-							message: __("Purchase Invoice {0} created.", [res.message.name]),
+							message: isEdit
+								? __("Purchase Invoice {0} updated.", [res.message.name])
+								: __("Purchase Invoice {0} created.", [res.message.name]),
 							indicator: "green",
 						});
 						frappe.call({
@@ -1208,6 +1262,9 @@ frappe.ready(() => {
 		d.show();
 
 		const $itemsWrap = d.get_field("items_html").$wrapper;
+		const calcGrandTotal = () =>
+			invItems.reduce((sum, r) => sum + Number(r.qty || 0) * Number(r.rate || 0), 0);
+
 		const renderItemsTable = () => {
 			if (!invItems.length) {
 				$itemsWrap.html(
@@ -1220,50 +1277,60 @@ frappe.ready(() => {
 			const rowsHtml = invItems
 				.map(
 					(r, idx) => `
-				<tr data-idx="${idx}">
-					<td><strong>${frappe.utils.escape_html(r.item_name || r.item_code)}</strong></td>
-					<td>${frappe.utils.escape_html(r.uom || "-")}</td>
-					<td style="width:110px;">
+				<tr data-idx="${idx}" style="border-bottom:1px solid #e5e7eb;">
+					<td style="padding:8px 10px;">${frappe.utils.escape_html(r.item_name || r.item_code)}</td>
+					<td style="padding:8px 10px;color:var(--text-muted);">${frappe.utils.escape_html(
+						r.uom || "-"
+					)}</td>
+					<td style="padding:6px 10px;width:100px;">
 						<input type="number" class="form-control input-xs sp-inv-qty" data-idx="${idx}" min="0.01" max="${
-						r.remaining_qty
+						r.remaining_qty || r.qty
 					}" step="any" value="${r.qty}" />
 					</td>
-					<td class="text-right">${frappe.utils.escape_html(poCurrency)} ${Number(r.rate || 0).toFixed(
-						2
-					)}</td>
-					<td class="text-right sp-inv-amt">${frappe.utils.escape_html(poCurrency)} ${(
-						Number(r.qty || 0) * Number(r.rate || 0)
-					).toFixed(2)}</td>
-					<td class="text-center" style="width:70px;">
-						<button type="button" class="btn btn-xs btn-danger sp-inv-del" data-idx="${idx}">✕</button>
+					<td class="text-right" style="padding:8px 10px;color:var(--text-muted);">${frappe.utils.escape_html(
+						currency
+					)} ${Number(r.rate || 0).toFixed(2)}</td>
+					<td class="text-right sp-inv-amt" style="padding:8px 10px;font-weight:500;">${frappe.utils.escape_html(
+						currency
+					)} ${(Number(r.qty || 0) * Number(r.rate || 0)).toFixed(2)}</td>
+					<td class="text-center" style="padding:6px 8px;width:44px;">
+						<button type="button" class="btn btn-xs btn-default sp-inv-del" data-idx="${idx}" title="${__(
+						"Remove"
+					)}">✕</button>
 					</td>
 				</tr>`
 				)
 				.join("");
 			$itemsWrap.html(`
-				<div style="margin:8px 0;">
-					<label style="font-size:12px;font-weight:600;">${__(
-						"Items (Edit Qty or Remove; Rate is fixed from PO)"
-					)}</label>
-					<table class="table table-bordered table-condensed" style="margin-top:4px;font-size:12px;">
-						<thead>
-							<tr>
-								<th>${__("Item")}</th>
-								<th>${__("UOM")}</th>
-								<th>${__("Qty")}</th>
-								<th class="text-right">${__("Rate")}</th>
-								<th class="text-right">${__("Amount")}</th>
-								<th class="text-center">${__("Remove")}</th>
-							</tr>
-						</thead>
-						<tbody>${rowsHtml}</tbody>
-					</table>
+				<div class="frappe-control">
+					<label class="control-label">${__("Items")}</label>
+					<div style="border:1px solid #e5e7eb;border-radius:8px;overflow:hidden;margin-top:4px;">
+						<table style="width:100%;border-collapse:collapse;font-size:12.5px;">
+							<thead>
+								<tr style="background:#f8fafc;border-bottom:1px solid #e5e7eb;color:#475569;">
+									<th style="padding:8px 10px;font-weight:600;">${__("Item")}</th>
+									<th style="padding:8px 10px;font-weight:600;">${__("UOM")}</th>
+									<th style="padding:8px 10px;font-weight:600;">${__("Qty")}</th>
+									<th class="text-right" style="padding:8px 10px;font-weight:600;">${__("Rate")}</th>
+									<th class="text-right" style="padding:8px 10px;font-weight:600;">${__("Amount")}</th>
+									<th style="padding:8px 10px;"></th>
+								</tr>
+							</thead>
+							<tbody>${rowsHtml}</tbody>
+						</table>
+					</div>
+					<div style="display:flex;justify-content:flex-end;align-items:center;gap:12px;margin-top:10px;font-size:13px;">
+						<span class="text-muted">${__("Total (Excl. Tax)")}:</span>
+						<strong class="sp-inv-grand-total">${frappe.utils.escape_html(
+							currency
+						)} ${calcGrandTotal().toFixed(2)}</strong>
+					</div>
 				</div>
 			`);
 			$itemsWrap.find(".sp-inv-qty").on("input", (e) => {
 				const idx = Number(e.currentTarget.dataset.idx);
 				let val = Number(e.currentTarget.value);
-				const maxQ = Number(invItems[idx].remaining_qty);
+				const maxQ = Number(invItems[idx].remaining_qty || invItems[idx].qty);
 				if (val > maxQ) {
 					val = maxQ;
 					e.currentTarget.value = maxQ;
@@ -1273,10 +1340,13 @@ frappe.ready(() => {
 					.closest("tr")
 					.find(".sp-inv-amt")
 					.text(
-						`${poCurrency} ${(
+						`${currency} ${(
 							Number(val || 0) * Number(invItems[idx].rate || 0)
 						).toFixed(2)}`
 					);
+				$itemsWrap
+					.find(".sp-inv-grand-total")
+					.text(`${currency} ${calcGrandTotal().toFixed(2)}`);
 			});
 			$itemsWrap.find(".sp-inv-del").on("click", (e) => {
 				const idx = Number(e.currentTarget.dataset.idx);
@@ -1285,45 +1355,6 @@ frappe.ready(() => {
 			});
 		};
 		renderItemsTable();
-
-		const $attWrap = d.get_field("attachments_html").$wrapper;
-		$attWrap.html(`
-			<div style="margin-top:6px;">
-				<label style="font-size:12px;font-weight:600;">${__("Purchase Invoice PDF *")}</label>
-				<div style="display:flex;align-items:center;gap:8px;margin-top:4px;">
-					<input type="file" accept=".pdf,application/pdf" multiple class="sp-po-inv-files" />
-				</div>
-				<div class="sp-po-inv-file-list text-muted small" style="margin-top:6px;"></div>
-			</div>
-		`);
-		$attWrap.find(".sp-po-inv-files").on("change", async (e) => {
-			const files = Array.from(e.target.files || []);
-			const $list = $attWrap.find(".sp-po-inv-file-list");
-			for (const f of files) {
-				const fd = new FormData();
-				fd.append("file", f, f.name);
-				fd.append("is_private", "1");
-				const resp = await fetch("/api/method/upload_file", {
-					method: "POST",
-					headers: { "X-Frappe-CSRF-Token": frappe.csrf_token },
-					body: fd,
-				});
-				const data = await resp.json();
-				if (data.message && data.message.file_url) {
-					uploadedUrls.push(data.message.file_url);
-				}
-			}
-			$list.html(
-				uploadedUrls
-					.map(
-						(u) =>
-							`<div style="color:#15803d;">✓ ${frappe.utils.escape_html(
-								u.split("/").pop()
-							)}</div>`
-					)
-					.join("")
-			);
-		});
 	}
 
 	function openRfqModal(rfqName) {
