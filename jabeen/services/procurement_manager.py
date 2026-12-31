@@ -9,11 +9,14 @@ BUYER_OVERRIDE_ROLES = {"System Manager", "Purchase Manager", "Section Head"}
 
 def set_material_request_defaults(doc, method=None):
 	"""Auto-populate Requestee Department and validate Request Type / Item alignment."""
-	if not doc.get("department") and frappe.session.user:
-		emp_dept = frappe.db.get_value(
-			"Employee",
-			{"user_id": frappe.session.user},
-			"department",
+	if not doc.get("department"):
+		requester = (
+			doc.get("owner")
+			if doc.get("owner") and doc.get("owner") != "Administrator"
+			else frappe.session.user
+		)
+		emp_dept = (
+			frappe.db.get_value("Employee", {"user_id": requester}, "department") if requester else None
 		) or frappe.defaults.get_user_default("Department")
 		if emp_dept:
 			doc.department = emp_dept
@@ -1190,3 +1193,49 @@ def get_contract_attachment_pages(contract_name: str) -> list[dict]:
 		except Exception:
 			frappe.log_error(frappe.get_traceback(), "Contract PDF Print Render Error")
 	return pages
+
+
+def populate_procurement_department(doc, method=None):
+	"""Populate department on PO/Contract/PR/PI from End User, linked PR/PO/Contract, or requester."""
+	if not doc or not doc.meta.has_field("department") or doc.get("department"):
+		return
+
+	dept = None
+	if doc.get("custom_end_user"):
+		dept = frappe.db.get_value("Employee", {"user_id": doc.custom_end_user}, "department")
+
+	if not dept and doc.get("custom_purchase_request"):
+		dept = frappe.db.get_value("Material Request", doc.custom_purchase_request, "department")
+
+	if not dept and doc.get("custom_contract"):
+		dept = frappe.db.get_value("Contract", doc.custom_contract, "department")
+
+	if not dept and doc.get("custom_supplier_quotation"):
+		pr = frappe.db.get_value(
+			"Supplier Quotation", doc.custom_supplier_quotation, "custom_purchase_request"
+		)
+		if pr:
+			dept = frappe.db.get_value("Material Request", pr, "department")
+
+	if not dept:
+		for row in doc.get("items") or []:
+			if row.get("material_request"):
+				dept = frappe.db.get_value("Material Request", row.material_request, "department")
+				if dept:
+					break
+			if row.get("purchase_order"):
+				dept = frappe.db.get_value("Purchase Order", row.purchase_order, "department")
+				if dept:
+					break
+
+	if not dept:
+		requester = (
+			doc.get("owner")
+			if doc.get("owner") and doc.get("owner") != "Administrator"
+			else frappe.session.user
+		)
+		if requester and requester != "Administrator":
+			dept = frappe.db.get_value("Employee", {"user_id": requester}, "department")
+
+	if dept:
+		doc.department = dept

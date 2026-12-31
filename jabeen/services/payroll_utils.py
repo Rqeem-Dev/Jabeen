@@ -40,7 +40,7 @@ def resolve_salary_slip_date(company: str, reference_date=None, employee: str | 
 	"""Return the end date of the reference month if payroll is pending, else the next unprocessed month."""
 	ref = getdate(reference_date or today())
 	candidate = ref.replace(day=1)
-	for _ in range(24):
+	for _idx in range(24):
 		if not _is_month_payroll_processed(company, candidate, employee=employee):
 			return get_last_day(candidate)
 		candidate = add_months(candidate, 1)
@@ -78,7 +78,9 @@ def populate_section_manager(doc, method=None):
 	except ImportError:
 		return
 
-	approvers = get_department_approvers(doc, "Sector Manager") or get_department_approvers(doc, "Section Manager")
+	approvers = get_department_approvers(doc, "Sector Manager") or get_department_approvers(
+		doc, "Section Manager"
+	)
 	doc.section_manager = approvers[0] if approvers else None
 
 
@@ -209,3 +211,35 @@ def sync_sport_club_installments_from_salary_slip(doc, method=None):
 	for sub_name in touched_parents:
 		sub = frappe.get_doc("Sport Club Subscription", sub_name)
 		sub.recalculate_payment_summary(persist=True)
+
+
+def set_expense_claim_defaults(doc, method=None):
+	"""Default Expense Claim payable_account and cost_center from Company and Employee Payroll Cost Center."""
+	company = doc.get("company")
+	company_cc = frappe.get_cached_value("Company", company, "cost_center") if company else None
+
+	if company:
+		ec_payable = frappe.get_cached_value("Company", company, "default_expense_claim_payable_account")
+		default_payable = frappe.get_cached_value("Company", company, "default_payable_account")
+		if ec_payable and (not doc.get("payable_account") or doc.get("payable_account") == default_payable):
+			doc.payable_account = ec_payable
+
+	payroll_cc = (
+		frappe.get_cached_value("Employee", doc.employee, "payroll_cost_center")
+		if doc.get("employee")
+		else None
+	)
+	target_cc = payroll_cc or company_cc
+	if not target_cc:
+		return
+
+	if payroll_cc and (not doc.get("cost_center") or doc.get("cost_center") == company_cc):
+		doc.cost_center = payroll_cc
+	elif not doc.get("cost_center"):
+		doc.cost_center = target_cc
+
+	for row in doc.get("expenses") or []:
+		if payroll_cc and (not row.get("cost_center") or row.get("cost_center") == company_cc):
+			row.cost_center = payroll_cc
+		elif not row.get("cost_center"):
+			row.cost_center = target_cc

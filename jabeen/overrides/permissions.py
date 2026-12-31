@@ -275,3 +275,19 @@ def has_purchase_order_permission(doc, ptype="read", user=None) -> bool:
 	if roles & (EVAL_FULL_ACCESS_ROLES | {"Buyer", "Direct Manager", "Section Head", "CEO", "Purchase User"}):
 		return True
 	return doc.get("custom_end_user") == user and ptype in ("read", "write")
+
+
+def get_todo_permission_query_conditions(user: str | None = None) -> str:
+	user = user or frappe.session.user
+	if not user or user == "Administrator" or "System Manager" in frappe.get_roles(user):
+		return ""
+	return f"`tabToDo`.`allocated_to` = {frappe.db.escape(user)}"
+
+
+def has_todo_permission(doc, ptype="read", user=None) -> bool:
+	user = user or frappe.session.user
+	if not user or user == "Administrator" or "System Manager" in frappe.get_roles(user):
+		return True
+	if doc.is_new():
+		return True
+	return doc.get("allocated_to") == user

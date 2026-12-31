@@ -159,6 +159,15 @@ APP_OWNED_CUSTOM_FIELDS: dict[str, list[dict]] = {
 	"Purchase Order": [
 		*_procurement_reference_fields(),
 		{
+			"fieldname": "department",
+			"fieldtype": "Link",
+			"options": "Department",
+			"label": "Department",
+			"insert_after": "company",
+			"in_standard_filter": 1,
+			"module": APP_MODULE,
+		},
+		{
 			"fieldname": "custom_po_type",
 			"fieldtype": "Select",
 			"options": "Material\nService\nContract\nBlanket Order",
@@ -283,9 +292,29 @@ APP_OWNED_CUSTOM_FIELDS: dict[str, list[dict]] = {
 			"module": APP_MODULE,
 		},
 	],
-	"Purchase Receipt": _procurement_reference_fields(),
+	"Purchase Receipt": [
+		*_procurement_reference_fields(),
+		{
+			"fieldname": "department",
+			"fieldtype": "Link",
+			"options": "Department",
+			"label": "Department",
+			"insert_after": "company",
+			"in_standard_filter": 1,
+			"module": APP_MODULE,
+		},
+	],
 	"Purchase Invoice": [
 		*_procurement_reference_fields(),
+		{
+			"fieldname": "department",
+			"fieldtype": "Link",
+			"options": "Department",
+			"label": "Department",
+			"insert_after": "company",
+			"in_standard_filter": 1,
+			"module": APP_MODULE,
+		},
 		{
 			"fieldname": "custom_contract",
 			"fieldtype": "Link",
@@ -694,6 +723,15 @@ APP_OWNED_CUSTOM_FIELDS: dict[str, list[dict]] = {
 	],
 	"Contract": [
 		{
+			"fieldname": "department",
+			"fieldtype": "Link",
+			"options": "Department",
+			"label": "Department",
+			"insert_after": "party_name",
+			"in_standard_filter": 1,
+			"module": APP_MODULE,
+		},
+		{
 			"fieldname": "custom_contract_amount",
 			"fieldtype": "Currency",
 			"label": "Contract Amount",
@@ -798,4 +836,8 @@ DATA_BEARING_CUSTOM_FIELDS: list[tuple[str, str]] = [
 	("Contract", "custom_contract_amount"),
 	("Purchase Invoice", "custom_contract"),
 	("Purchase Invoice", "custom_attach"),
+	("Purchase Order", "department"),
+	("Purchase Receipt", "department"),
+	("Purchase Invoice", "department"),
+	("Contract", "department"),
 ]

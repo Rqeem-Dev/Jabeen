@@ -36,6 +36,7 @@ doctype_js = {
 
 doctype_list_js = {
 	"Material Request": "public/js/material_request_list.js",
+	"ToDo": "public/js/todo_list.js",
 }
 
 doctype_tree_js = {
@@ -59,6 +60,7 @@ permission_query_conditions = {
 	"Supplier Quotation": "jabeen.overrides.permissions.get_supplier_quotation_permission_query_conditions",
 	"Technical Evaluation": "jabeen.overrides.permissions.get_technical_evaluation_permission_query_conditions",
 	"Purchase Order": "jabeen.overrides.permissions.get_purchase_order_permission_query_conditions",
+	"ToDo": "jabeen.overrides.permissions.get_todo_permission_query_conditions",
 }
 
 has_permission = {
@@ -69,6 +71,7 @@ has_permission = {
 	"Supplier Quotation": "jabeen.overrides.permissions.has_supplier_quotation_permission",
 	"Technical Evaluation": "jabeen.overrides.permissions.has_technical_evaluation_permission",
 	"Purchase Order": "jabeen.overrides.permissions.has_purchase_order_permission",
+	"ToDo": "jabeen.overrides.permissions.has_todo_permission",
 }
 
 # Document Events
@@ -107,21 +110,41 @@ doc_events = {
 		"on_update": "jabeen.services.internal_service_manager.handle_task_completion",
 	},
 	"Purchase Order": {
-		"before_insert": "jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
+		"before_insert": [
+			"jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
+			"jabeen.services.procurement_manager.populate_procurement_department",
+		],
 		"validate": [
 			"jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
+			"jabeen.services.procurement_manager.populate_procurement_department",
 			"jabeen.services.procurement_manager.validate_buyer_on_procurement_doc",
 			"jabeen.services.procurement_manager.set_purchase_order_defaults_and_validate",
 		],
 		"on_update_after_submit": "jabeen.services.procurement_manager.retrigger_po_workflow_on_update_items",
 	},
 	"Purchase Receipt": {
-		"before_insert": "jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
-		"validate": "jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
+		"before_insert": [
+			"jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
+			"jabeen.services.procurement_manager.populate_procurement_department",
+		],
+		"validate": [
+			"jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
+			"jabeen.services.procurement_manager.populate_procurement_department",
+		],
 	},
 	"Purchase Invoice": {
-		"before_insert": "jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
-		"validate": "jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
+		"before_insert": [
+			"jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
+			"jabeen.services.procurement_manager.populate_procurement_department",
+		],
+		"validate": [
+			"jabeen.services.internal_service_manager.propagate_task_reference_on_procurement",
+			"jabeen.services.procurement_manager.populate_procurement_department",
+		],
+	},
+	"Contract": {
+		"before_insert": "jabeen.services.procurement_manager.populate_procurement_department",
+		"validate": "jabeen.services.procurement_manager.populate_procurement_department",
 	},
 	"Overtime Request": {
 		"validate": "jabeen.services.payroll_utils.populate_section_manager",
@@ -162,6 +185,9 @@ doc_events = {
 	},
 	"Employee Advance": {
 		"validate": "jabeen.services.employee_advance_manager.validate_employee_advance",
+	},
+	"Expense Claim": {
+		"before_insert": "jabeen.services.payroll_utils.set_expense_claim_defaults",
 	},
 	"Salary Slip": {
 		"on_submit": "jabeen.services.payroll_utils.sync_sport_club_installments_from_salary_slip",

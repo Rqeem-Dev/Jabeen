@@ -144,3 +144,35 @@ class TestBusinessTrip(UnitTestCase):
 			).insert(ignore_permissions=True)
 			self.assertRaises(frappe.ValidationError, ee.submit)
 			ee.delete(ignore_permissions=True)
+
+	def test_expense_claim_defaults_use_employee_payroll_cost_center(self):
+		from jabeen.services.payroll_utils import set_expense_claim_defaults
+
+		company = frappe.db.get_value("Employee", self.employee, "company")
+		company_cc = frappe.get_cached_value("Company", company, "cost_center")
+		alt_cc = frappe.db.get_value(
+			"Cost Center",
+			{"company": company, "is_group": 0, "name": ["!=", company_cc or ""]},
+			"name",
+		)
+		if not alt_cc:
+			self.skipTest("Need at least two leaf Cost Centers to test override")
+
+		prev_cc = frappe.db.get_value("Employee", self.employee, "payroll_cost_center")
+		try:
+			frappe.db.set_value("Employee", self.employee, "payroll_cost_center", alt_cc)
+			frappe.clear_cache(doctype="Employee")
+			ec = frappe._dict(
+				{
+					"doctype": "Expense Claim",
+					"employee": self.employee,
+					"company": company,
+					"cost_center": company_cc,
+					"expenses": [frappe._dict({"cost_center": company_cc})],
+				}
+			)
+			set_expense_claim_defaults(ec)
+			self.assertEqual(ec.cost_center, alt_cc)
+			self.assertEqual(ec.expenses[0].cost_center, alt_cc)
+		finally:
+			frappe.db.set_value("Employee", self.employee, "payroll_cost_center", prev_cc)
