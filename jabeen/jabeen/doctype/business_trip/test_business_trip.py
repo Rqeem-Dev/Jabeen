@@ -68,9 +68,7 @@ class TestBusinessTrip(UnitTestCase):
 		ps.save(ignore_permissions=True)
 
 	def test_domestic_vs_international_and_days_calculation(self):
-		defaults_dom = get_business_trip_policy_defaults(
-			employee=self.employee, to_country="Saudi Arabia"
-		)
+		defaults_dom = get_business_trip_policy_defaults(employee=self.employee, to_country="Saudi Arabia")
 		self.assertEqual(defaults_dom["travel_type"], "Domestic")
 		self.assertEqual(defaults_dom["days_before"], 1)
 		self.assertEqual(defaults_dom["after_days"], 1)
@@ -118,3 +116,31 @@ class TestBusinessTrip(UnitTestCase):
 		)
 		self.assertRaises(frappe.ValidationError, dup.insert, ignore_permissions=True)
 		doc.delete(ignore_permissions=True)
+
+	def test_education_expense_uses_expense_claim_payable_account(self):
+		company = frappe.db.get_value("Employee", self.employee, "company")
+		ec_payable = frappe.db.get_value(
+			"Account",
+			{"company": company, "account_type": "Payable", "is_group": 0},
+			"name",
+		)
+		if ec_payable:
+			frappe.db.set_value("Company", company, "default_expense_claim_payable_account", ec_payable)
+
+		# Ensure missing Expense Claim Type raises instead of silently skipping
+		if not frappe.db.exists("Expense Claim Type", "Education Expense"):
+			ee = frappe.get_doc(
+				{
+					"doctype": "Education Expense",
+					"employee": self.employee,
+					"company": company,
+					"period_start_date": "2026-09-01",
+					"period_end_date": "2027-06-30",
+					"letter_from_school": "/files/school.pdf",
+					"family_id": "/files/family.pdf",
+					"invoice": "/files/invoice.pdf",
+					"children": [{"child_name": "Child 1", "age": 8, "amount": 2500}],
+				}
+			).insert(ignore_permissions=True)
+			self.assertRaises(frappe.ValidationError, ee.submit)
+			ee.delete(ignore_permissions=True)

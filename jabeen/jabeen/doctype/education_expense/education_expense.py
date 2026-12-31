@@ -93,8 +93,14 @@ class EducationExpense(Document):
 			return
 		claim_type = "Education Expense"
 		if not frappe.db.exists("Expense Claim Type", claim_type):
-			return
-		payable_account = frappe.get_cached_value("Company", self.company, "default_payable_account")
+			frappe.throw(
+				_(
+					"Expense Claim Type '{0}' does not exist. Please create it with the default expense account for {1}."
+				).format(claim_type, self.company)
+			)
+		payable_account = frappe.get_cached_value(
+			"Company", self.company, "default_expense_claim_payable_account"
+		) or frappe.get_cached_value("Company", self.company, "default_payable_account")
 		cost_center = frappe.get_cached_value(
 			"Employee", self.employee, "payroll_cost_center"
 		) or frappe.get_cached_value("Company", self.company, "cost_center")

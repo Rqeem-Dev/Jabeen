@@ -292,7 +292,9 @@ class BusinessTrip(Document):
 
 	def _create_expense_claim(self):
 		mappings = self._get_component_mappings()
-		payable_account = frappe.get_cached_value("Company", self.company, "default_payable_account")
+		payable_account = frappe.get_cached_value(
+			"Company", self.company, "default_expense_claim_payable_account"
+		) or frappe.get_cached_value("Company", self.company, "default_payable_account")
 		cost_center = frappe.get_cached_value(
 			"Employee", self.employee, "payroll_cost_center"
 		) or frappe.get_cached_value("Company", self.company, "cost_center")
