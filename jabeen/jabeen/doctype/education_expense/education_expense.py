@@ -7,7 +7,7 @@ from frappe.model.document import Document
 from frappe.utils import flt, getdate, today
 
 MAX_CHILDREN = 3
-MAX_AMOUNT_PER_CHILD = 2500.0
+MAX_AMOUNT_PER_CHILD = 25000.0
 MIN_AGE = 5
 MAX_AGE = 18
 

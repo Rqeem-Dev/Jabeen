@@ -242,44 +242,48 @@ def get_procurement_dashboard_summary(
 			all_users.update(allowed_users)
 			te_by_pr.setdefault(t.purchase_request, []).append(t)
 
-		sq_rows = frappe.get_all(
-			"Supplier Quotation",
-			filters={"custom_purchase_request": ["in", pr_names], "docstatus": ["<", 2]},
-			fields=[
-				"name",
-				"custom_purchase_request",
-				"supplier",
-				"supplier_name",
-				"net_total",
-				"grand_total",
-				"currency",
-				"custom_supplier_priority",
-				"custom_technical_evaluation",
-				"custom_commercial_group",
-				"workflow_state",
-				"docstatus",
-			],
-			order_by="net_total asc",
-		)
-		comm_users_by_sq: dict[str, list[str]] = {}
-		if sq_rows:
-			for row in frappe.get_all(
-				"Evaluation Assigned User",
-				filters={"parent": ["in", [s.name for s in sq_rows]], "parenttype": "Supplier Quotation"},
-				fields=["parent", "user"],
-			):
-				comm_users_by_sq.setdefault(row.parent, []).append(row.user)
-
-		for sq in sq_rows:
-			allowed_comm = get_assigned_users_for_evaluation(
-				sq.custom_commercial_group,
-				[{"user": u} for u in comm_users_by_sq.get(sq.name, [])],
+		if not tech_only:
+			sq_rows = frappe.get_all(
+				"Supplier Quotation",
+				filters={"custom_purchase_request": ["in", pr_names], "docstatus": ["<", 2]},
+				fields=[
+					"name",
+					"custom_purchase_request",
+					"supplier",
+					"supplier_name",
+					"net_total",
+					"grand_total",
+					"currency",
+					"custom_supplier_priority",
+					"custom_technical_evaluation",
+					"custom_commercial_group",
+					"workflow_state",
+					"docstatus",
+				],
+				order_by="net_total asc",
 			)
-			comm_eval_users_by_sq[sq.name] = allowed_comm
-			if scope["is_commercial_only"] and user not in allowed_comm:
-				continue
-			all_users.update(allowed_comm)
-			sq_by_pr.setdefault(sq.custom_purchase_request, []).append(sq)
+			comm_users_by_sq: dict[str, list[str]] = {}
+			if sq_rows:
+				for row in frappe.get_all(
+					"Evaluation Assigned User",
+					filters={
+						"parent": ["in", [s.name for s in sq_rows]],
+						"parenttype": "Supplier Quotation",
+					},
+					fields=["parent", "user"],
+				):
+					comm_users_by_sq.setdefault(row.parent, []).append(row.user)
+
+			for sq in sq_rows:
+				allowed_comm = get_assigned_users_for_evaluation(
+					sq.custom_commercial_group,
+					[{"user": u} for u in comm_users_by_sq.get(sq.name, [])],
+				)
+				comm_eval_users_by_sq[sq.name] = allowed_comm
+				if scope["is_commercial_only"] and user not in allowed_comm:
+					continue
+				all_users.update(allowed_comm)
+				sq_by_pr.setdefault(sq.custom_purchase_request, []).append(sq)
 
 		for po in frappe.get_all(
 			"Purchase Order",
@@ -653,23 +657,24 @@ def get_pr_procurement_details(purchase_request: str) -> dict:
 			if url and url != t.working_sheet and url not in seen_urls:
 				seen_urls.add(url)
 				tech_attachments.append(f)
-		technical_proposals.append(
-			{
-				**t,
-				"evaluation_date": str(t.evaluation_date or ""),
-				"assigned_evaluators": t_users,
-				"assigned_evaluator_profiles": [
-					{
-						"user": u,
-						"full_name": (te_user_profiles.get(u) or {}).get("full_name", u),
-						"user_image": (te_user_profiles.get(u) or {}).get("user_image", ""),
-					}
-					for u in t_users
-				],
-				"technical_attachments": tech_attachments,
-				"workflow_state": t.workflow_state or "Draft",
-			}
-		)
+		te_payload = {
+			**t,
+			"evaluation_date": str(t.evaluation_date or ""),
+			"assigned_evaluators": t_users,
+			"assigned_evaluator_profiles": [
+				{
+					"user": u,
+					"full_name": (te_user_profiles.get(u) or {}).get("full_name", u),
+					"user_image": (te_user_profiles.get(u) or {}).get("user_image", ""),
+				}
+				for u in t_users
+			],
+			"technical_attachments": tech_attachments,
+			"workflow_state": t.workflow_state or "Draft",
+		}
+		if tech_only:
+			te_payload["supplier_quotation"] = None
+		technical_proposals.append(te_payload)
 
 	commercial_proposals = []
 	awarding = {"recommended": None, "alternatives": [], "blanket_orders": [], "purchase_orders": []}

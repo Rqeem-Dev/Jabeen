@@ -384,7 +384,7 @@ def set_commercial_assignment(
 
 
 def validate_technical_evaluation(doc, method=None):
-	"""Enforce assignee presence, working sheet, justification, and evaluator authorization."""
+	"""Enforce assignee presence, justification, and evaluator authorization."""
 	if (doc.get("evaluator_group") or doc.get("assigned_evaluators")) and not doc.get("assigned_on"):
 		doc.assigned_on = frappe.utils.now_datetime()
 
@@ -394,12 +394,6 @@ def validate_technical_evaluation(doc, method=None):
 			frappe.throw(_("Please assign a Technical Evaluator Group or at least one Technical Evaluator."))
 
 	if state in ("Approved", "Rejected") or doc.docstatus == 1:
-		if not doc.get("working_sheet"):
-			frappe.throw(
-				_("Working Sheet attachment is mandatory for Technical Evaluation {0}.").format(
-					state or "submission"
-				)
-			)
 		if not (doc.get("justification") or "").strip():
 			frappe.throw(
 				_("Justification is mandatory for Technical Evaluation {0}.").format(state or "submission")

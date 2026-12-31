@@ -122,6 +122,14 @@ class TestProcurementEvaluation(UnitTestCase):
 		sq.workflow_state = "Awaiting Technical Evaluation"
 		sq.save(ignore_permissions=True)
 
+		# Assigned Technical Evaluator can read assigned TE, but NOT Supplier Quotation
+		frappe.set_user(self.tech_eval_1)
+		self.assertFalse(frappe.has_permission("Supplier Quotation", "read", doc=sq.name))
+		self.assertRaises(
+			frappe.PermissionError, frappe.get_list, "Supplier Quotation", filters={"name": sq.name}
+		)
+		frappe.set_user(self.buyer_a)
+
 		# While TE is Awaiting Evaluation, no workflow transitions are shown on SQ
 		from frappe.model.workflow import get_transitions
 
@@ -132,14 +140,13 @@ class TestProcurementEvaluation(UnitTestCase):
 		sq.workflow_state = "Awaiting Commercial Assignment"
 		self.assertRaises(frappe.ValidationError, sq.save)
 
-		# Technical Evaluation requires working_sheet & justification
+		# Technical Evaluation requires justification (working_sheet is optional)
 		frappe.set_user(self.tech_eval_1)
 		te.workflow_state = "Approved"
 		self.assertRaises(frappe.ValidationError, te.save)
 
-		# Attach working_sheet & justification -> Approve TE -> SQ advances to Awaiting Commercial Assignment
+		# Approve TE with justification only (working_sheet optional) -> SQ advances to Awaiting Commercial Assignment
 		te.reload()
-		te.working_sheet = "/files/working_sheet.xlsx"
 		te.justification = "Meets all technical requirements."
 		te.workflow_state = "Approved"
 		te.submit()
